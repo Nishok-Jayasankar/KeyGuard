@@ -1,0 +1,266 @@
+package com.keywordguard.app
+
+import android.accessibilityservice.AccessibilityService
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import java.text.DateFormat
+import java.util.Date
+import java.util.concurrent.Executors
+
+/**
+ * Watches text typed, pasted or selected in any app (via Android's Accessibility API),
+ * looks for the owner's keywords, asks the AI whether a hit is a real concern,
+ * and alerts the approved contacts.
+ *
+ * Nothing typed is stored: text is checked in memory and dropped.
+ */
+class KeywordMonitorService : AccessibilityService() {
+
+    private data class Pending(val appPackage: String, val text: String, val how: String)
+
+    private val main = Handler(Looper.getMainLooper())
+    private val worker = Executors.newSingleThreadExecutor()
+    private lateinit var prefs: Prefs
+
+    private var matcher = KeywordMatcher(emptyList())
+    private var matcherSource: String? = null
+
+    /** Latest text containing a keyword, per text field, waiting for typing to pause. */
+    private val pending = HashMap<String, Pending>()
+    private val flushers = HashMap<String, Runnable>()
+
+    /** "package|keyword" -> time of the last alert, so one search doesn't send ten alerts. */
+    private val lastAlert = HashMap<String, Long>()
+
+    private var clipboard: ClipboardManager? = null
+    private val clipListener = ClipboardManager.OnPrimaryClipChangedListener { checkClipboard() }
+
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        prefs = Prefs(this)
+        prefs.addLog("Monitoring started")
+        clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        clipboard?.addPrimaryClipChangedListener(clipListener)
+    }
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent) {
+        val pkg = event.packageName?.toString() ?: return
+        if (pkg == packageName) return          // never react to our own settings screen
+        if (event.isPassword) return            // never look at password fields
+
+        when (event.eventType) {
+            AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED -> {
+                // Fires on every keystroke and on paste; event.text holds the field's full text.
+                val text = event.text.joinToString("")
+                onText(fieldKey(event), pkg, text, "typed or pasted")
+            }
+            AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED -> {
+                // Fires when you select text (e.g. to copy it). Only real selections, not cursor moves.
+                val from = minOf(event.fromIndex, event.toIndex)
+                val to = maxOf(event.fromIndex, event.toIndex)
+                val full = event.text.joinToString("")
+                if (from in 0 until to && to <= full.length) {
+                    onText(fieldKey(event) + "#selection", pkg, full.substring(from, to), "selected (possibly copied)")
+                }
+            }
+            AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED, AccessibilityEvent.TYPE_VIEW_FOCUSED -> {
+                // Some apps (Chrome's address bar, for one) never send text-changed events.
+                // They do report screen changes, so read the text box being typed in instead.
+                scheduleFocusCheck()
+            }
+        }
+    }
+
+    private var focusCheckQueued = false
+
+    /** Reads the focused text box at most every [FOCUS_CHECK_MS], however many screen changes arrive. */
+    private fun scheduleFocusCheck() {
+        if (focusCheckQueued) return
+        focusCheckQueued = true
+        main.postDelayed({
+            focusCheckQueued = false
+            checkFocusedField()
+        }, FOCUS_CHECK_MS)
+    }
+
+    private fun checkFocusedField() {
+        val node = try {
+            findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+        } catch (e: RuntimeException) {
+            null
+        } ?: return
+        val pkg = node.packageName?.toString() ?: return
+        if (pkg == packageName || node.isPassword || !node.isEditable) return
+        if (node.isShowingHintText) return      // grey placeholder like "Search or type URL", not typed text
+        val text = node.text?.toString() ?: return
+        // Same key as text-changed events for this box, so both routes share one pending alert.
+        onText("$pkg|${node.windowId}|${node.className}", pkg, text, "typed or pasted")
+    }
+
+    override fun onInterrupt() {}
+
+    /** Called when the owner turns the service off in Accessibility settings. */
+    override fun onUnbind(intent: Intent?): Boolean {
+        if (::prefs.isInitialized) {
+            prefs.addLog("Monitoring turned off")
+            if (prefs.tamperAlert) {
+                val name = prefs.ownerName.ifBlank { "Your contact" }
+                val msg = "⚠️ Keyword Guard: $name turned off keyword monitoring on their phone at ${now()}."
+                // Best effort: give the alert a few seconds to go out before Android stops the app.
+                val t = Thread { runCatching { AlertSender.sendAll(this, prefs, msg) } }
+                t.start()
+                runCatching { t.join(4000) }
+            }
+        }
+        return super.onUnbind(intent)
+    }
+
+    override fun onDestroy() {
+        clipboard?.removePrimaryClipChangedListener(clipListener)
+        main.removeCallbacksAndMessages(null)
+        worker.shutdown()
+        super.onDestroy()
+    }
+
+    // ---- matching ---------------------------------------------------------------------------
+
+    private fun currentMatcher(): KeywordMatcher {
+        val source = prefs.keywordsText
+        if (source != matcherSource) {
+            matcher = KeywordMatcher(prefs.keywordList())
+            matcherSource = source
+        }
+        return matcher
+    }
+
+    private fun fieldKey(e: AccessibilityEvent) = "${e.packageName}|${e.windowId}|${e.className}"
+
+    /**
+     * Remember the latest version of a field's text that contains a keyword, and check it once
+     * typing pauses. Waiting means the AI sees the whole sentence, not just the first word.
+     * If the field is cleared (message sent, search submitted), check right away.
+     */
+    private fun onText(key: String, pkg: String, rawText: String, how: String) {
+        val m = currentMatcher()
+        if (m.isEmpty) return
+        val text = if (rawText.length > MAX_TEXT) rawText.takeLast(MAX_TEXT) else rawText
+
+        if (m.find(text).isNotEmpty()) pending[key] = Pending(pkg, text, how)
+        if (!pending.containsKey(key)) return
+
+        flushers[key]?.let { main.removeCallbacks(it) }
+        if (text.isBlank()) {
+            flush(key)
+        } else {
+            val r = Runnable { flush(key) }
+            flushers[key] = r
+            main.postDelayed(r, DEBOUNCE_MS)
+        }
+    }
+
+    private fun flush(key: String) {
+        flushers.remove(key)
+        val p = pending.remove(key) ?: return
+        val m = currentMatcher()
+        val hits = m.find(p.text)
+        if (hits.isEmpty()) return
+
+        val cooldownMs = prefs.cooldownMinutes * 60_000L
+        val nowMs = System.currentTimeMillis()
+        val fresh = hits.filter { h ->
+            val last = lastAlert["${p.appPackage}|${h.keyword}"] ?: 0L
+            nowMs - last >= cooldownMs
+        }
+        if (fresh.isEmpty()) return
+        fresh.forEach { lastAlert["${p.appPackage}|${it.keyword}"] = nowMs }
+
+        val snippet = m.snippet(p.text, fresh.first())
+        val appName = appLabel(p.appPackage)
+        worker.execute { handleHit(appName, p.how, fresh.map { it.keyword }, snippet) }
+    }
+
+    private fun checkClipboard() {
+        // Android 10+ only lets the focused app or keyboard read the clipboard, so this usually
+        // returns nothing. Pasted text is still caught by TYPE_VIEW_TEXT_CHANGED above.
+        val text = try {
+            clipboard?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString()
+        } catch (e: SecurityException) {
+            null
+        } ?: return
+        onText("clipboard", "clipboard", text, "copied")
+        flushers["clipboard"]?.let { main.removeCallbacks(it) }
+        flush("clipboard")
+    }
+
+    // ---- AI check + alert (worker thread) ----------------------------------------------------
+
+    private fun handleHit(appName: String, how: String, keywords: List<String>, snippet: String) {
+        val kwList = keywords.joinToString(", ")
+        var reason = ""
+
+        if (prefs.aiEnabled && prefs.apiKey.isNotBlank()) {
+            val v = AiChecker.check(prefs.apiKey, prefs.model, prefs.concern, appName, how, keywords, snippet)
+            when {
+                v.ok && !v.alert -> {
+                    prefs.addLog("Skipped “$kwList” in $appName. AI: ${v.reason}")
+                    return
+                }
+                v.ok -> reason = v.reason
+                prefs.alertWhenAiFails -> reason = "Couldn’t check (${v.reason}), so this alert was sent anyway."
+                else -> {
+                    prefs.addLog("Didn’t alert about “$kwList” in $appName because the AI check failed: ${v.reason}")
+                    return
+                }
+            }
+        }
+
+        val msg = AlertTemplate.render(
+            prefs.alertTemplate,
+            mapOf(
+                "name" to prefs.ownerName.ifBlank { "Your contact" },
+                "keyword" to kwList,
+                "app" to appName,
+                "how" to how,
+                "time" to now(),
+                "reason" to reason,
+                "text" to if (prefs.includeTextInAlert) snippet else "",
+            ),
+        )
+
+        val result = AlertSender.sendAll(this, prefs, msg)
+        prefs.addLog("Alert about “$kwList” in $appName ${result.summary()}")
+    }
+
+    private fun appLabel(pkg: String): String {
+        if (pkg == "clipboard") return "Clipboard"
+        return try {
+            val info = if (Build.VERSION.SDK_INT >= 33) {
+                packageManager.getApplicationInfo(pkg, PackageManager.ApplicationInfoFlags.of(0))
+            } else {
+                @Suppress("DEPRECATION") packageManager.getApplicationInfo(pkg, 0)
+            }
+            packageManager.getApplicationLabel(info).toString()
+        } catch (e: Exception) {
+            Log.w(TAG, "No label for $pkg", e)
+            pkg
+        }
+    }
+
+    private fun now(): String =
+        DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date())
+
+    companion object {
+        private const val TAG = "KeywordGuard"
+        private const val DEBOUNCE_MS = 2500L
+        private const val FOCUS_CHECK_MS = 500L
+        private const val MAX_TEXT = 5000
+    }
+}

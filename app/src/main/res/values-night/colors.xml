@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="fog">#0E1626</color>
+    <color name="paper">#17223A</color>
+
+    <color name="m_primary">#B9C8E0</color>
+    <color name="m_on_primary">#16233A</color>
+    <color name="m_primary_container">#2A3A55</color>
+    <color name="m_on_primary_container">#DCE3EE</color>
+    <color name="m_secondary">#A9B4C4</color>
+    <color name="m_on_secondary">#16233A</color>
+    <color name="m_secondary_container">#2A3A55</color>
+    <color name="m_on_secondary_container">#DCE3EE</color>
+    <color name="m_background">#0E1626</color>
+    <color name="m_on_surface">#E4E9F1</color>
+    <color name="m_on_surface_variant">#A9B4C4</color>
+    <color name="m_outline">#6E7B8E</color>
+    <color name="m_outline_variant">#34425A</color>
+    <color name="m_surface_lowest">#17223A</color>
+    <color name="m_surface_low">#131D2F</color>
+    <color name="m_surface_container">#17223A</color>
+    <color name="m_surface_high">#1E2A44</color>
+    <color name="m_surface_highest">#26334F</color>
+    <color name="m_error">#F2B8B5</color>
+    <color name="m_on_error">#601410</color>
+    <color name="m_error_container">#8C1D18</color>
+    <color name="m_on_error_container">#F9DEDC</color>
+</resources>

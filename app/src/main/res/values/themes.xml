@@ -1,0 +1,131 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.KeywordGuard" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/m_primary</item>
+        <item name="colorOnPrimary">@color/m_on_primary</item>
+        <item name="colorPrimaryContainer">@color/m_primary_container</item>
+        <item name="colorOnPrimaryContainer">@color/m_on_primary_container</item>
+        <item name="colorSecondary">@color/m_secondary</item>
+        <item name="colorOnSecondary">@color/m_on_secondary</item>
+        <item name="colorSecondaryContainer">@color/m_secondary_container</item>
+        <item name="colorOnSecondaryContainer">@color/m_on_secondary_container</item>
+        <item name="colorTertiary">@color/m_secondary</item>
+        <item name="colorOnTertiary">@color/m_on_secondary</item>
+        <item name="colorTertiaryContainer">@color/m_secondary_container</item>
+        <item name="colorOnTertiaryContainer">@color/m_on_secondary_container</item>
+        <item name="android:colorBackground">@color/m_background</item>
+        <item name="colorOnBackground">@color/m_on_surface</item>
+        <item name="colorSurface">@color/m_background</item>
+        <item name="colorOnSurface">@color/m_on_surface</item>
+        <item name="colorSurfaceVariant">@color/m_surface_highest</item>
+        <item name="colorOnSurfaceVariant">@color/m_on_surface_variant</item>
+        <item name="colorSurfaceContainerLowest">@color/m_surface_lowest</item>
+        <item name="colorSurfaceContainerLow">@color/m_surface_low</item>
+        <item name="colorSurfaceContainer">@color/m_surface_container</item>
+        <item name="colorSurfaceContainerHigh">@color/m_surface_high</item>
+        <item name="colorSurfaceContainerHighest">@color/m_surface_highest</item>
+        <item name="colorOutline">@color/m_outline</item>
+        <item name="colorOutlineVariant">@color/m_outline_variant</item>
+        <item name="colorError">@color/m_error</item>
+        <item name="colorOnError">@color/m_on_error</item>
+        <item name="colorErrorContainer">@color/m_error_container</item>
+        <item name="colorOnErrorContainer">@color/m_on_error_container</item>
+
+        <item name="textInputStyle">@style/KG.TextInput</item>
+        <item name="materialSwitchStyle">@style/Widget.Material3.CompoundButton.MaterialSwitch</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+
+    <!-- Type: Bricolage Grotesque for headings only; system sans for everything you read or type. -->
+    <style name="KG.Text.Status" parent="TextAppearance.Material3.HeadlineMedium">
+        <item name="android:fontFamily">@font/bricolage</item>
+        <item name="fontFamily">@font/bricolage</item>
+        <item name="android:fontVariationSettings">\'wght\' 700, \'opsz\' 48</item>
+        <item name="android:textSize">30sp</item>
+        <item name="android:letterSpacing">-0.01</item>
+        <item name="android:textColor">@color/on_header</item>
+    </style>
+
+    <style name="KG.Text.Section" parent="TextAppearance.Material3.TitleLarge">
+        <item name="android:fontFamily">@font/bricolage</item>
+        <item name="fontFamily">@font/bricolage</item>
+        <item name="android:fontVariationSettings">\'wght\' 650, \'opsz\' 24</item>
+        <item name="android:textSize">21sp</item>
+        <item name="android:textColor">?attr/colorOnSurface</item>
+    </style>
+
+    <style name="KG.Text.Help" parent="TextAppearance.Material3.BodyMedium">
+        <item name="android:textColor">?attr/colorOnSurfaceVariant</item>
+        <item name="android:lineSpacingMultiplier">1.15</item>
+    </style>
+
+    <style name="KG.Text.RowTitle" parent="TextAppearance.Material3.BodyLarge">
+        <item name="android:textColor">?attr/colorOnSurface</item>
+    </style>
+
+    <!-- Section heading block -->
+    <style name="KG.SectionTitle" parent="">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginTop">32dp</item>
+        <item name="android:layout_marginHorizontal">20dp</item>
+        <item name="android:textAppearance">@style/KG.Text.Section</item>
+    </style>
+
+    <style name="KG.SectionHelp" parent="">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginTop">4dp</item>
+        <item name="android:layout_marginHorizontal">20dp</item>
+        <item name="android:textAppearance">@style/KG.Text.Help</item>
+    </style>
+
+    <!-- White panel that groups related controls -->
+    <style name="KG.Panel" parent="">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginTop">14dp</item>
+        <item name="android:layout_marginHorizontal">16dp</item>
+        <item name="android:background">@drawable/bg_panel</item>
+        <item name="android:orientation">vertical</item>
+        <item name="android:paddingHorizontal">16dp</item>
+        <item name="android:paddingVertical">8dp</item>
+    </style>
+
+    <style name="KG.Divider" parent="">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">1dp</item>
+        <item name="android:background">?attr/colorOutlineVariant</item>
+    </style>
+
+    <style name="KG.SwitchRow" parent="Widget.Material3.CompoundButton.MaterialSwitch">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:minHeight">56dp</item>
+        <item name="android:textAppearance">@style/KG.Text.RowTitle</item>
+    </style>
+
+    <style name="KG.TextInput" parent="Widget.Material3.TextInputLayout.OutlinedBox">
+        <item name="shapeAppearance">@style/KG.Shape.Field</item>
+        <item name="boxStrokeColor">?attr/colorPrimary</item>
+    </style>
+
+    <style name="KG.Shape.Field" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">14dp</item>
+    </style>
+
+    <!-- Header buttons -->
+    <style name="KG.Button.Lamp" parent="Widget.Material3.Button">
+        <item name="backgroundTint">@color/lamp</item>
+        <item name="android:textColor">@color/ink</item>
+        <item name="android:minHeight">52dp</item>
+    </style>
+
+    <style name="KG.Button.OnHeader" parent="Widget.Material3.Button.OutlinedButton">
+        <item name="android:textColor">@color/on_header</item>
+        <item name="strokeColor">@color/on_header_soft</item>
+        <item name="android:minHeight">52dp</item>
+    </style>
+</resources>

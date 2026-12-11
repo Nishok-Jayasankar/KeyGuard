@@ -1,0 +1,986 @@
+package com.keywordguard.app
+
+import android.Manifest
+import android.animation.ObjectAnimator
+import android.animation.PropertyValuesHolder
+import android.animation.ValueAnimator
+import android.annotation.SuppressLint
+import android.app.admin.DevicePolicyManager
+import android.content.ComponentName
+import android.content.res.Configuration
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.net.Uri
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
+import android.provider.ContactsContract
+import android.provider.Settings
+import android.view.View
+import android.view.inputmethod.EditorInfo
+import android.view.animation.AccelerateDecelerateInterpolator
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.appcompat.app.AlertDialog
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.isVisible
+import androidx.core.view.updatePadding
+import androidx.core.widget.NestedScrollView
+import androidx.core.widget.doAfterTextChanged
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.chip.Chip
+import com.google.android.material.chip.ChipGroup
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.materialswitch.MaterialSwitch
+import com.google.android.material.slider.Slider
+import com.google.android.material.snackbar.Snackbar
+import com.google.android.material.textfield.MaterialAutoCompleteTextView
+import com.google.android.material.textfield.TextInputEditText
+import com.google.android.material.textfield.TextInputLayout
+import java.text.DateFormat
+import java.util.Date
+import kotlin.math.roundToInt
+
+/** Settings screen. Every change saves immediately. */
+class MainActivity : AppCompatActivity() {
+
+    private lateinit var prefs: Prefs
+
+    private lateinit var scroll: NestedScrollView
+    private lateinit var header: LinearLayout
+    private lateinit var lampGlow: View
+    private lateinit var lampRing: FrameLayout
+    private lateinit var lampIcon: ImageView
+    private lateinit var statusTitle: TextView
+    private lateinit var statusDetail: TextView
+    private lateinit var btnTurnOn: MaterialButton
+    private lateinit var btnAccessibility: MaterialButton
+    private lateinit var btnBattery: MaterialButton
+
+    private lateinit var keywordChips: ChipGroup
+    private lateinit var keywordsEmpty: TextView
+    private lateinit var keywordInputLayout: TextInputLayout
+    private lateinit var keywordInput: TextInputEditText
+
+    private lateinit var contactList: LinearLayout
+    private lateinit var phoneInputLayout: TextInputLayout
+    private lateinit var phoneInput: TextInputEditText
+
+    private lateinit var cooldownLabel: TextView
+    private lateinit var logList: LinearLayout
+
+    private var pulse: ValueAnimator? = null
+
+    // ---- settings lock state ----
+    private val main = Handler(Looper.getMainLooper())
+    private var unlockedUntil = 0L
+    private val relock = Runnable { lockNow() }
+    /** Controls that need the PIN to change. Filled in onCreate. */
+    private val lockedViews = mutableListOf<View>()
+    private lateinit var templateInput: TextInputEditText
+    private lateinit var templatePreview: TextView
+    private lateinit var placeholderChips: ChipGroup
+
+    private val pickContact = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val uri = result.data?.data
+        if (result.resultCode == RESULT_OK && uri != null) addPickedContact(uri)
+    }
+
+    private val addAdmin = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        refreshAdmin()
+    }
+
+    private val askSmsPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (!granted) snack("Without SMS permission, alerts go to Telegram only.")
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        // The header is always dark ink, so status bar icons stay light in both themes.
+        enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT))
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_main)
+        prefs = Prefs(this)
+
+        scroll = findViewById(R.id.scroll)
+        header = findViewById(R.id.header)
+        lampGlow = findViewById(R.id.lampGlow)
+        lampRing = findViewById(R.id.lampRing)
+        lampIcon = findViewById(R.id.lampIcon)
+        statusTitle = findViewById(R.id.statusTitle)
+        statusDetail = findViewById(R.id.statusDetail)
+        btnTurnOn = findViewById(R.id.btnTurnOn)
+        btnAccessibility = findViewById(R.id.btnAccessibility)
+        btnBattery = findViewById(R.id.btnBattery)
+        keywordChips = findViewById(R.id.keywordChips)
+        keywordsEmpty = findViewById(R.id.keywordsEmpty)
+        keywordInputLayout = findViewById(R.id.keywordInputLayout)
+        keywordInput = findViewById(R.id.keywordInput)
+        contactList = findViewById(R.id.contactList)
+        phoneInputLayout = findViewById(R.id.phoneInputLayout)
+        phoneInput = findViewById(R.id.phoneInput)
+        cooldownLabel = findViewById(R.id.cooldownLabel)
+        logList = findViewById(R.id.logList)
+
+        applyInsets()
+        bindHeader()
+        bindKeywords()
+        bindContacts()
+        bindAiAndSettings()
+        bindTests()
+        bindTemplate()
+        bindLock()
+        applyLock()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshStatus()
+        renderLog()
+        refreshAdmin()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // Leaving the app locks the settings again.
+        if (prefs.hasPin && unlockedUntil != 0L) lockNow()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        pulse?.cancel()
+        pulse = null
+    }
+
+    // ---- layout plumbing ----------------------------------------------------------------------
+
+    private fun applyInsets() {
+        val content = findViewById<LinearLayout>(R.id.content)
+        val scrim = findViewById<View>(R.id.statusScrim)
+        val headerTop = header.paddingTop
+        val contentBottom = content.paddingBottom
+        var statusBarHeight = 0
+        ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.root)) { _, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
+            statusBarHeight = bars.top
+            header.updatePadding(top = headerTop + bars.top)
+            content.updatePadding(bottom = contentBottom + bars.bottom)
+            scrim.layoutParams = scrim.layoutParams.apply { height = bars.top }
+            insets
+        }
+
+        // Once the dark header has scrolled away, put a backdrop behind the status bar and
+        // switch its icons to dark (light theme only) so the clock stays readable.
+        val night = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+        val bars = WindowCompat.getInsetsController(window, window.decorView)
+        var past = false
+        scroll.setOnScrollChangeListener { _: NestedScrollView, _: Int, y: Int, _: Int, _: Int ->
+            val nowPast = y > header.height - statusBarHeight
+            if (nowPast != past) {
+                past = nowPast
+                scrim.animate().alpha(if (past) 0.96f else 0f).setDuration(150).start()
+                bars.isAppearanceLightStatusBars = past && !night
+            }
+        }
+    }
+
+    // ---- header / status ----------------------------------------------------------------------
+
+    private fun bindHeader() {
+        val openAccessibility = View.OnClickListener {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        }
+        btnTurnOn.setOnClickListener(openAccessibility)
+        btnAccessibility.setOnClickListener(openAccessibility)
+        btnBattery.setOnClickListener { requestBatteryExemption() }
+    }
+
+    private fun refreshStatus() {
+        val on = isServiceEnabled()
+        val keywordCount = prefs.keywordList().size
+        val contactCount = prefs.telegramChatIds().size + prefs.smsNumbers().size
+
+        val problems = buildList {
+            if (keywordCount == 0) add("Add at least one keyword.")
+            if (contactCount == 0) add("Add someone to alert.")
+            if (prefs.aiEnabled && prefs.apiKey.isBlank()) add("Add an API key for the AI check, or turn it off.")
+        }
+
+        when {
+            !on -> {
+                statusTitle.text = "Not watching"
+                statusDetail.text = "Turn on monitoring in Accessibility settings so Keyword Guard can see what you type."
+            }
+            problems.isNotEmpty() -> {
+                statusTitle.text = "Almost ready"
+                statusDetail.text = problems.joinToString(" ")
+            }
+            else -> {
+                statusTitle.text = "Watching quietly"
+                statusDetail.text = "Looking out for ${plural(keywordCount, "keyword")}. " +
+                    if (contactCount == 1) "1 person gets alerted." else "$contactCount people get alerted."
+            }
+        }
+        setLamp(on)
+        btnTurnOn.isVisible = !on
+        btnAccessibility.isVisible = on
+
+        val pm = getSystemService(PowerManager::class.java)
+        btnBattery.isVisible = !pm.isIgnoringBatteryOptimizations(packageName)
+    }
+
+    /** The one animated element: the lamp breathes slowly while monitoring is on. */
+    private fun setLamp(on: Boolean) {
+        lampRing.setBackgroundResource(if (on) R.drawable.lamp_ring_on else R.drawable.lamp_ring_off)
+        lampIcon.setImageResource(if (on) R.drawable.ic_shield_on else R.drawable.ic_shield_off)
+        lampIcon.imageTintList = ContextCompat.getColorStateList(this, if (on) R.color.lamp else R.color.on_header_soft)
+        lampGlow.isVisible = on
+
+        if (on && pulse == null) {
+            // ValueAnimator respects the system "Remove animations" setting on its own.
+            pulse = ObjectAnimator.ofPropertyValuesHolder(
+                lampGlow,
+                PropertyValuesHolder.ofFloat(View.ALPHA, 0.55f, 1f),
+                PropertyValuesHolder.ofFloat(View.SCALE_X, 0.92f, 1f),
+                PropertyValuesHolder.ofFloat(View.SCALE_Y, 0.92f, 1f),
+            ).apply {
+                duration = 2400
+                repeatCount = ValueAnimator.INFINITE
+                repeatMode = ValueAnimator.REVERSE
+                interpolator = AccelerateDecelerateInterpolator()
+                start()
+            }
+        } else if (!on) {
+            pulse?.cancel()
+            pulse = null
+        }
+    }
+
+    private fun isServiceEnabled(): Boolean {
+        val enabled = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
+            ?: return false
+        val me = ComponentName(this, KeywordMonitorService::class.java)
+        return enabled.split(':').any { ComponentName.unflattenFromString(it) == me }
+    }
+
+    @SuppressLint("BatteryLife")
+    private fun requestBatteryExemption() {
+        startActivity(
+            Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))
+        )
+    }
+
+    // ---- keywords -----------------------------------------------------------------------------
+
+    private fun bindKeywords() {
+        renderKeywords()
+        keywordInputLayout.setEndIconOnClickListener { addKeywordsFromInput() }
+        keywordInput.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_DONE) { addKeywordsFromInput(); true } else false
+        }
+    }
+
+    private fun addKeywordsFromInput() {
+        val raw = keywordInput.text?.toString().orEmpty()
+        val existing = prefs.keywordList().map { it.lowercase() }.toSet()
+        val new = raw.split(',', '\n').map { it.trim() }.filter { it.isNotEmpty() && it.lowercase() !in existing }
+        if (new.isEmpty()) return
+        prefs.keywordsText = (prefs.keywordsText.trimEnd().lines() + new).filter { it.isNotBlank() }.joinToString("\n")
+        keywordInput.setText("")
+        renderKeywords()
+        refreshStatus()
+    }
+
+    private fun removeKeyword(keyword: String) {
+        if (isLocked()) { askToUnlock(); return }
+        notifyChange("removed the keyword “$keyword” from Keyword Guard")
+        prefs.keywordsText = prefs.keywordsText.lines()
+            .filterNot { it.trim().equals(keyword, ignoreCase = true) }
+            .joinToString("\n")
+        renderKeywords()
+        refreshStatus()
+        Snackbar.make(scroll, "Removed “$keyword”", Snackbar.LENGTH_LONG)
+            .setAction("Undo") {
+                prefs.keywordsText = (prefs.keywordsText.trimEnd().lines() + keyword).filter { it.isNotBlank() }.joinToString("\n")
+                renderKeywords()
+                refreshStatus()
+            }
+            .show()
+    }
+
+    private fun renderKeywords() {
+        keywordChips.removeAllViews()
+        val keywords = prefs.keywordList()
+        for (kw in keywords) {
+            val chip = layoutInflater.inflate(R.layout.item_keyword_chip, keywordChips, false) as Chip
+            chip.text = kw
+            chip.closeIconContentDescription = "Remove $kw"
+            chip.isCloseIconVisible = !isLocked()
+            chip.setOnCloseIconClickListener { removeKeyword(kw) }
+            keywordChips.addView(chip)
+        }
+        keywordChips.isVisible = keywords.isNotEmpty()
+        keywordsEmpty.isVisible = keywords.isEmpty()
+    }
+
+    // ---- contacts -----------------------------------------------------------------------------
+
+    private enum class Channel { TELEGRAM, SMS }
+
+    private data class Contact(val channel: Channel, val value: String, val name: String)
+
+    private fun parseContacts(text: String, channel: Channel) = text.lines()
+        .map { it.trim() }
+        .filter { it.isNotEmpty() && !it.startsWith("#") }
+        .map { Contact(channel, it.substringBefore('#').trim(), it.substringAfter('#', "").trim()) }
+        .filter { it.value.isNotEmpty() }
+
+    private fun bindContacts() {
+        renderContacts()
+        findViewById<MaterialButton>(R.id.btnFindChats).setOnClickListener { findTelegramChats() }
+        findViewById<MaterialButton>(R.id.btnPickContact).setOnClickListener {
+            pickContact.launch(Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI))
+        }
+        phoneInputLayout.setEndIconOnClickListener { addTypedNumber() }
+        phoneInput.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_DONE) { addTypedNumber(); true } else false
+        }
+        val token = findViewById<TextInputEditText>(R.id.telegramToken)
+        token.setText(prefs.telegramToken)
+        token.doAfterTextChanged { prefs.telegramToken = it.toString() }
+    }
+
+    private fun renderContacts() {
+        contactList.removeAllViews()
+        val contacts = parseContacts(prefs.telegramChatsText, Channel.TELEGRAM) +
+            parseContacts(prefs.smsNumbersText, Channel.SMS)
+
+        if (contacts.isEmpty()) {
+            contactList.addView(TextView(this).apply {
+                setTextAppearance(R.style.KG_Text_Help)
+                text = "No one yet. Add someone you trust with the buttons below."
+                updatePadding(top = dp(14), bottom = dp(14))
+            })
+            return
+        }
+        contacts.forEachIndexed { i, c ->
+            if (i > 0) contactList.addView(View(this).apply {
+                setBackgroundColor(ContextCompat.getColor(context, R.color.m_outline_variant))
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1))
+                    .apply { marginStart = dp(54) }
+            })
+            val row = layoutInflater.inflate(R.layout.item_contact, contactList, false)
+            row.findViewById<ImageView>(R.id.contactIcon)
+                .setImageResource(if (c.channel == Channel.TELEGRAM) R.drawable.ic_send else R.drawable.ic_sms)
+            row.findViewById<TextView>(R.id.contactName).text = c.name.ifBlank { c.value }
+            row.findViewById<TextView>(R.id.contactDetail).text = when (c.channel) {
+                Channel.TELEGRAM -> "Telegram"
+                Channel.SMS -> if (c.name.isBlank()) "Text message" else "Text message to ${c.value}"
+            }
+            row.findViewById<MaterialButton>(R.id.contactRemove).apply {
+                isVisible = !isLocked()
+                contentDescription = "Remove ${c.name.ifBlank { c.value }}"
+                setOnClickListener { removeContact(c) }
+            }
+            contactList.addView(row)
+        }
+    }
+
+    private fun removeContact(c: Contact) {
+        if (isLocked()) { askToUnlock(); return }
+        // The person being removed hears about it too.
+        notifyChange(
+            "removed ${c.name.ifBlank { c.value }} from their Keyword Guard contacts",
+            alsoTelegram = if (c.channel == Channel.TELEGRAM) listOf(c.value) else emptyList(),
+            alsoSms = if (c.channel == Channel.SMS) listOf(c.value) else emptyList(),
+        )
+        val keep = { text: String -> text.lines().filterNot { it.substringBefore('#').trim() == c.value }.joinToString("\n") }
+        when (c.channel) {
+            Channel.TELEGRAM -> prefs.telegramChatsText = keep(prefs.telegramChatsText)
+            Channel.SMS -> prefs.smsNumbersText = keep(prefs.smsNumbersText)
+        }
+        renderContacts()
+        refreshStatus()
+        snack("Removed ${c.name.ifBlank { c.value }}")
+    }
+
+    private fun addSmsContact(number: String, name: String) {
+        if (number in prefs.smsNumbers()) {
+            snack("${name.ifBlank { number }} is already on the list")
+            return
+        }
+        val line = if (name.isBlank()) number else "$number  # $name"
+        prefs.smsNumbersText = (prefs.smsNumbersText.trimEnd().lines() + line).filter { it.isNotBlank() }.joinToString("\n")
+        renderContacts()
+        refreshStatus()
+        if (checkSelfPermission(Manifest.permission.SEND_SMS) != PackageManager.PERMISSION_GRANTED) {
+            askSmsPermission.launch(Manifest.permission.SEND_SMS)
+        }
+    }
+
+    private fun addTypedNumber() {
+        val number = phoneInput.text?.toString().orEmpty().replace(Regex("[^+0-9]"), "")
+        if (number.count { it.isDigit() } < 7) {
+            phoneInputLayout.error = "Enter the full number, including the country code."
+            return
+        }
+        phoneInputLayout.error = null
+        phoneInput.setText("")
+        addSmsContact(number, "")
+    }
+
+    private fun addPickedContact(uri: Uri) {
+        val projection = arrayOf(
+            ContactsContract.CommonDataKinds.Phone.NUMBER,
+            ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+        )
+        contentResolver.query(uri, projection, null, null, null)?.use { c ->
+            if (c.moveToFirst()) {
+                val number = c.getString(0)?.replace(Regex("[^+0-9]"), "").orEmpty()
+                if (number.isNotEmpty()) addSmsContact(number, c.getString(1).orEmpty())
+            }
+        }
+    }
+
+    private fun findTelegramChats() {
+        val token = prefs.telegramToken
+        if (token.isBlank()) {
+            snack("Paste your Telegram bot token first.")
+            return
+        }
+        snack("Looking for people who messaged your bot…")
+        Thread {
+            val result = runCatching { AlertSender.fetchTelegramChats(token) }
+            runOnUiThread {
+                result.onFailure { showMessage("Couldn’t reach Telegram", it.message ?: it.toString()) }
+                result.onSuccess { chooseChats(it) }
+            }
+        }.start()
+    }
+
+    private fun chooseChats(chats: List<Pair<String, String>>) {
+        if (chats.isEmpty()) {
+            showMessage(
+                "No one has messaged your bot yet",
+                "Ask each person to open your bot in Telegram and press Start, then tap Find on Telegram again. " +
+                    "Telegram only shows messages from the last 24 hours."
+            )
+            return
+        }
+        val already = prefs.telegramChatIds().toSet()
+        val labels = chats.map { it.second }.toTypedArray()
+        val checked = chats.map { it.first in already }.toBooleanArray()
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Who should get alerts?")
+            .setMultiChoiceItems(labels, checked) { _, which, isChecked -> checked[which] = isChecked }
+            .setPositiveButton("Save") { _, _ ->
+                val found = chats.map { it.first }.toSet()
+                val keptOthers = prefs.telegramChatsText.lines()
+                    .filter { it.isNotBlank() && it.substringBefore('#').trim() !in found }
+                val removed = chats.filterIndexed { i, c -> !checked[i] && c.first in already }
+                if (removed.isNotEmpty() && isLocked()) {
+                    // Removing people needs the PIN: keep them, and add only the new ones.
+                    removed.forEach { r -> checked[chats.indexOf(r)] = true }
+                    snack("Unlock settings to remove people.")
+                } else {
+                    removed.forEach { r ->
+                        notifyChange("removed ${r.second} from their Keyword Guard contacts", alsoTelegram = listOf(r.first))
+                    }
+                }
+                val approved = chats.filterIndexed { i, _ -> checked[i] }.map { "${it.first}  # ${it.second}" }
+                prefs.telegramChatsText = (keptOthers + approved).joinToString("\n")
+                renderContacts()
+                refreshStatus()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    // ---- AI check and alert settings ------------------------------------------------------------
+
+    private fun bindAiAndSettings() {
+        val aiEnabled = findViewById<MaterialSwitch>(R.id.aiEnabled)
+        val concern = findViewById<TextInputEditText>(R.id.concern)
+        val apiKey = findViewById<TextInputEditText>(R.id.apiKey)
+        val model = findViewById<MaterialAutoCompleteTextView>(R.id.model)
+        val alertWhenAiFails = findViewById<MaterialSwitch>(R.id.alertWhenAiFails)
+        val ownerName = findViewById<TextInputEditText>(R.id.ownerName)
+        val includeText = findViewById<MaterialSwitch>(R.id.includeText)
+        val tamperAlert = findViewById<MaterialSwitch>(R.id.tamperAlert)
+        val cooldown = findViewById<Slider>(R.id.cooldownSlider)
+        lockedViews += listOf<View>(
+            aiEnabled, findViewById(R.id.concernLayout), findViewById(R.id.apiKeyLayout),
+            findViewById(R.id.modelLayout), alertWhenAiFails, findViewById(R.id.ownerNameLayout),
+            includeText, tamperAlert, cooldown, findViewById(R.id.telegramTokenLayout),
+        )
+
+        aiEnabled.isChecked = prefs.aiEnabled
+        concern.setText(prefs.concern)
+        apiKey.setText(prefs.apiKey)
+        model.setText(prefs.model, false)
+        alertWhenAiFails.isChecked = prefs.alertWhenAiFails
+        ownerName.setText(prefs.ownerName)
+        includeText.isChecked = prefs.includeTextInAlert
+        tamperAlert.isChecked = prefs.tamperAlert
+        // The slider rejects values off its 5-minute steps, so snap the saved value first.
+        cooldown.value = ((prefs.cooldownMinutes / 5f).roundToInt() * 5).coerceIn(0, 60).toFloat()
+        updateCooldownLabel(cooldown.value.toInt())
+
+        aiEnabled.setOnCheckedChangeListener { _, v -> prefs.aiEnabled = v; refreshStatus(); updatePreview() }
+        concern.doAfterTextChanged { prefs.concern = it.toString() }
+        apiKey.doAfterTextChanged { prefs.apiKey = it.toString(); refreshStatus() }
+        model.doAfterTextChanged { prefs.model = it.toString() }
+        alertWhenAiFails.setOnCheckedChangeListener { _, v -> prefs.alertWhenAiFails = v }
+        ownerName.doAfterTextChanged { prefs.ownerName = it.toString(); updatePreview() }
+        includeText.setOnCheckedChangeListener { _, v -> prefs.includeTextInAlert = v; updatePreview() }
+        tamperAlert.setOnCheckedChangeListener { _, v -> prefs.tamperAlert = v }
+        cooldown.setLabelFormatter { "${it.toInt()} min" }
+        cooldown.addOnChangeListener { _, v, _ ->
+            prefs.cooldownMinutes = v.toInt()
+            updateCooldownLabel(v.toInt())
+        }
+    }
+
+    private fun updateCooldownLabel(minutes: Int) {
+        cooldownLabel.text = if (minutes == 0) {
+            "Alert every time a keyword comes up"
+        } else {
+            "Wait $minutes min before alerting again for the same keyword in the same app"
+        }
+    }
+
+    // ---- alert message --------------------------------------------------------------------------
+
+    private fun bindTemplate() {
+        templateInput = findViewById(R.id.alertTemplate)
+        templatePreview = findViewById(R.id.templatePreview)
+        placeholderChips = findViewById(R.id.placeholderChips)
+        val reset = findViewById<MaterialButton>(R.id.btnResetTemplate)
+
+        templateInput.setText(prefs.alertTemplate)
+        templateInput.doAfterTextChanged { prefs.alertTemplate = it.toString(); updatePreview() }
+
+        for ((key, label) in AlertTemplate.PLACEHOLDERS) {
+            val chip = Chip(this).apply {
+                text = label
+                contentDescription = "Insert $label"
+                setOnClickListener {
+                    val token = "{$key}"
+                    val start = templateInput.selectionStart.coerceAtLeast(0)
+                    val end = templateInput.selectionEnd.coerceAtLeast(0)
+                    templateInput.text?.replace(minOf(start, end), maxOf(start, end), token)
+                    templateInput.requestFocus()
+                }
+            }
+            placeholderChips.addView(chip)
+        }
+        reset.setOnClickListener { templateInput.setText(AlertTemplate.DEFAULT) }
+        lockedViews += listOf<View>(findViewById(R.id.templateLayout), reset)
+        updatePreview()
+    }
+
+    private fun updatePreview() {
+        if (!::templatePreview.isInitialized) return
+        val aiOn = prefs.aiEnabled && prefs.apiKey.isNotBlank()
+        templatePreview.text = AlertTemplate.render(
+            prefs.alertTemplate,
+            mapOf(
+                "name" to prefs.ownerName.ifBlank { "Alex" },
+                "keyword" to "casino",
+                "app" to "Chrome",
+                "how" to "typed or pasted",
+                "time" to now(),
+                "reason" to if (aiOn) "Searching for casino bonuses fits your goal of stopping gambling." else "",
+                "text" to if (prefs.includeTextInAlert) "best online casino bonus" else "",
+            ),
+        )
+    }
+
+    // ---- settings lock ----------------------------------------------------------------------------
+
+    private fun isLocked() = prefs.hasPin && System.currentTimeMillis() >= unlockedUntil
+
+    private fun bindLock() {
+        val setPin = findViewById<MaterialButton>(R.id.btnSetPin)
+        val removePin = findViewById<MaterialButton>(R.id.btnRemovePin)
+        val pinFailAlert = findViewById<MaterialSwitch>(R.id.pinFailAlert)
+        val changeAlert = findViewById<MaterialSwitch>(R.id.changeAlert)
+
+        pinFailAlert.isChecked = prefs.pinFailAlert
+        changeAlert.isChecked = prefs.changeAlert
+        pinFailAlert.setOnCheckedChangeListener { _, v ->
+            if (!v) notifyChange("turned off alerts about wrong Keyword Guard PIN tries", always = true)
+            prefs.pinFailAlert = v
+        }
+        changeAlert.setOnCheckedChangeListener { _, v ->
+            if (!v) notifyChange("turned off alerts about removed Keyword Guard keywords and contacts", always = true)
+            prefs.changeAlert = v
+        }
+        setPin.setOnClickListener { showSetPinDialog() }
+        removePin.setOnClickListener { confirmRemovePin() }
+        findViewById<MaterialButton>(R.id.btnLockToggle).setOnClickListener {
+            if (isLocked()) askToUnlock() else lockNow()
+        }
+        lockedViews += listOf<View>(removePin, pinFailAlert, changeAlert)
+        findViewById<MaterialButton>(R.id.btnAdmin).setOnClickListener {
+            if (isAdminActive()) confirmTurnOffAdmin() else turnOnAdmin()
+        }
+    }
+
+    // ---- uninstall protection (device admin) -------------------------------------------------------
+
+    private fun isAdminActive() =
+        getSystemService(DevicePolicyManager::class.java).isAdminActive(AdminReceiver.component(this))
+
+    private fun turnOnAdmin() {
+        addAdmin.launch(Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).apply {
+            putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, AdminReceiver.component(this@MainActivity))
+            putExtra(
+                DevicePolicyManager.EXTRA_ADD_EXPLANATION,
+                "While this is on, Keyword Guard can’t be uninstalled, force-stopped or have its storage cleared. " +
+                    "Switching it off texts your contacts.",
+            )
+        })
+    }
+
+    private fun confirmTurnOffAdmin() {
+        if (isLocked()) { askToUnlock(); return }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Turn off uninstall protection?")
+            .setMessage("Your contacts will get a text saying protection was switched off.")
+            .setPositiveButton("Turn off") { _, _ ->
+                // AdminReceiver.onDisabled sends the alert.
+                getSystemService(DevicePolicyManager::class.java).removeActiveAdmin(AdminReceiver.component(this))
+                refreshAfterAdminOff(12)
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    /** Android switches the admin off a moment later, and the alert takes a few seconds; keep the screen in step. */
+    private fun refreshAfterAdminOff(triesLeft: Int) {
+        main.postDelayed({
+            refreshAdmin()
+            renderLog()
+            if (triesLeft > 0) refreshAfterAdminOff(triesLeft - 1)
+        }, 500)
+    }
+
+    private fun refreshAdmin() {
+        val active = isAdminActive()
+        findViewById<TextView>(R.id.adminStatus).text = if (active) {
+            "On. Keyword Guard can’t be uninstalled, force-stopped or have its storage cleared. Turning this off texts your contacts."
+        } else {
+            "Off. Anyone holding your phone can uninstall Keyword Guard or clear its storage without your contacts knowing."
+        }
+        findViewById<MaterialButton>(R.id.btnAdmin).apply {
+            text = if (active) "Turn off" else "Turn on"
+            // Turning protection on is always allowed; turning it off needs the PIN.
+            isEnabled = !(active && isLocked())
+        }
+    }
+
+    /** Enables or disables everything the PIN protects, and updates the lock banner. */
+    private fun applyLock() {
+        val locked = isLocked()
+        lockedViews.forEach { it.isEnabled = !locked }
+        for (i in 0 until placeholderChips.childCount) placeholderChips.getChildAt(i).isEnabled = !locked
+        // Setting the first PIN is always allowed; changing it needs the current one.
+        findViewById<MaterialButton>(R.id.btnSetPin).apply {
+            isEnabled = !locked
+            text = if (prefs.hasPin) "Change PIN" else "Set a PIN"
+        }
+        findViewById<MaterialButton>(R.id.btnRemovePin).isVisible = prefs.hasPin
+        findViewById<TextView>(R.id.pinStatus).text = if (prefs.hasPin) {
+            "A PIN protects your keywords, contacts and settings."
+        } else {
+            "No PIN yet. Anyone holding your phone can remove keywords and contacts."
+        }
+
+        findViewById<View>(R.id.lockBanner).isVisible = prefs.hasPin
+        findViewById<ImageView>(R.id.lockIcon).setImageResource(if (locked) R.drawable.ic_lock else R.drawable.ic_lock_open)
+        findViewById<TextView>(R.id.lockTitle).text = if (locked) "Settings are locked" else "Settings unlocked"
+        findViewById<TextView>(R.id.lockDetail).text = if (locked) {
+            "You can still add keywords and contacts."
+        } else {
+            "Locks again in 5 minutes, or when you leave the app."
+        }
+        findViewById<MaterialButton>(R.id.btnLockToggle).text = if (locked) "Unlock" else "Lock now"
+
+        renderKeywords()
+        renderContacts()
+        refreshAdmin()
+    }
+
+    private fun unlockFor(ms: Long) {
+        unlockedUntil = System.currentTimeMillis() + ms
+        main.removeCallbacks(relock)
+        main.postDelayed(relock, ms)
+        applyLock()
+    }
+
+    private fun lockNow() {
+        unlockedUntil = 0L
+        main.removeCallbacks(relock)
+        applyLock()
+    }
+
+    private fun askToUnlock() {
+        val waitMs = prefs.pinLockoutUntil - System.currentTimeMillis()
+        if (waitMs > 0) {
+            snack("Too many wrong tries. Try again in ${(waitMs / 1000) + 1} seconds.")
+            return
+        }
+        showPinDialog(
+            title = "Enter your PIN",
+            message = "Unlock to remove keywords or contacts, or change settings.",
+            confirm = false,
+            action = "Unlock",
+        ) { pin, dialog, field ->
+            if (prefs.checkPin(pin)) {
+                prefs.pinFailures = 0
+                dialog.dismiss()
+                unlockFor(UNLOCK_MS)
+            } else {
+                val failures = prefs.pinFailures + 1
+                prefs.pinFailures = failures
+                val lockout = PinHasher.lockoutMillis(failures)
+                prefs.pinLockoutUntil = System.currentTimeMillis() + lockout
+                if (failures % 3 == 0 && prefs.pinFailAlert) {
+                    val name = prefs.ownerName.ifBlank { "the owner" }
+                    sendNotice(
+                        "🔒 Keyword Guard: someone entered the wrong settings PIN $failures times on $name’s phone (${now()}).",
+                        log = "Wrong PIN entered $failures times. Alerting your contacts.",
+                    )
+                }
+                if (lockout > 0) {
+                    dialog.dismiss()
+                    snack("Wrong PIN. Try again in ${lockout / 1000} seconds.")
+                } else {
+                    field.error = "Wrong PIN"
+                }
+            }
+        }
+    }
+
+    private fun showSetPinDialog() {
+        if (prefs.hasPin && isLocked()) { askToUnlock(); return }
+        showPinDialog(
+            title = if (prefs.hasPin) "Change PIN" else "Set a PIN",
+            message = "Use 4 to 8 digits. Pick something the people you’re accountable to don’t give you.",
+            confirm = true,
+            action = "Save PIN",
+        ) { pin, dialog, field ->
+            if (!PinHasher.isValidPin(pin)) {
+                field.error = "Use 4 to 8 digits"
+                return@showPinDialog
+            }
+            val hadPin = prefs.hasPin
+            prefs.setPin(pin)
+            prefs.addLog(if (hadPin) "PIN changed" else "PIN set")
+            dialog.dismiss()
+            unlockFor(UNLOCK_MS)
+            snack("PIN saved. Settings lock when you leave the app.")
+        }
+    }
+
+    private fun confirmRemovePin() {
+        if (isLocked()) { askToUnlock(); return }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Remove the PIN?")
+            .setMessage("Anyone holding your phone could then remove keywords and contacts.")
+            .setPositiveButton("Remove PIN") { _, _ ->
+                notifyChange("removed the Keyword Guard settings PIN")
+                prefs.clearPin()
+                prefs.addLog("PIN removed")
+                lockNow()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    /**
+     * PIN dialog. With [confirm], asks twice and only calls [onSubmit] when both match.
+     * The dialog stays open until [onSubmit] dismisses it, so errors can be shown in place.
+     */
+    private fun showPinDialog(
+        title: String,
+        message: String,
+        confirm: Boolean,
+        action: String,
+        onSubmit: (pin: String, dialog: AlertDialog, field: TextInputLayout) -> Unit,
+    ) {
+        val view = layoutInflater.inflate(R.layout.dialog_pin, null)
+        view.findViewById<TextView>(R.id.pinMessage).text = message
+        val pin1Layout = view.findViewById<TextInputLayout>(R.id.pin1Layout)
+        val pin2Layout = view.findViewById<TextInputLayout>(R.id.pin2Layout)
+        val pin1 = view.findViewById<TextInputEditText>(R.id.pin1)
+        val pin2 = view.findViewById<TextInputEditText>(R.id.pin2)
+        pin1Layout.hint = if (confirm) "New PIN" else "PIN"
+        pin2Layout.isVisible = confirm
+        pin1.doAfterTextChanged { pin1Layout.error = null }
+        pin2.doAfterTextChanged { pin2Layout.error = null }
+
+        val dialog = MaterialAlertDialogBuilder(this)
+            .setTitle(title)
+            .setView(view)
+            .setPositiveButton(action, null)
+            .setNegativeButton("Cancel", null)
+            .create()
+        val submit = {
+            val a = pin1.text?.toString().orEmpty()
+            val b = pin2.text?.toString().orEmpty()
+            if (confirm && a != b) pin2Layout.error = "The PINs don’t match" else onSubmit(a, dialog, pin1Layout)
+        }
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener { submit() }
+            pin1.requestFocus()
+        }
+        (if (confirm) pin2 else pin1).setOnEditorActionListener { _, id, _ ->
+            if (id == EditorInfo.IME_ACTION_DONE) { submit(); true } else false
+        }
+        dialog.show()
+    }
+
+    /**
+     * Tells contacts about a change that weakens monitoring, e.g. "Alex removed the keyword “casino”".
+     * Sent only when change alerts are on, unless [always].
+     */
+    private fun notifyChange(
+        what: String,
+        always: Boolean = false,
+        alsoTelegram: List<String> = emptyList(),
+        alsoSms: List<String> = emptyList(),
+    ) {
+        if (!always && !prefs.changeAlert) return
+        val name = prefs.ownerName.ifBlank { "The phone’s owner" }
+        sendNotice("🔔 Keyword Guard: $name $what (${now()}).", "${name.replaceFirstChar { it.uppercase() }} $what.", alsoTelegram, alsoSms)
+    }
+
+    private fun sendNotice(
+        msg: String,
+        log: String,
+        alsoTelegram: List<String> = emptyList(),
+        alsoSms: List<String> = emptyList(),
+    ) {
+        prefs.addLog(log)
+        val ctx = applicationContext
+        Thread {
+            val result = AlertSender.sendAll(ctx, prefs, msg, alsoTelegram, alsoSms)
+            if (result.failed.isNotEmpty()) prefs.addLog("Change alert: ${result.summary()}")
+        }.start()
+    }
+
+    private fun now(): String = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date())
+
+    // ---- tests and log --------------------------------------------------------------------------
+
+    private fun bindTests() {
+        findViewById<MaterialButton>(R.id.btnTestAlert).setOnClickListener { sendTestAlert() }
+        findViewById<MaterialButton>(R.id.btnTestText).setOnClickListener { testSampleText() }
+    }
+
+    private fun sendTestAlert() {
+        val name = prefs.ownerName.ifBlank { "Your contact" }
+        val msg = "✅ Test from Keyword Guard: $name added you as a trusted contact for keyword alerts."
+        snack("Sending test alert…")
+        Thread {
+            val result = AlertSender.sendAll(this, prefs, msg)
+            runOnUiThread { showMessage("Test alert", result.summary().replaceFirstChar { it.uppercase() } + ".") }
+        }.start()
+    }
+
+    private fun testSampleText() {
+        val text = findViewById<TextInputEditText>(R.id.testText).text?.toString().orEmpty()
+        if (text.isBlank()) {
+            snack("Type a sample sentence first.")
+            return
+        }
+        val matcher = KeywordMatcher(prefs.keywordList())
+        val hits = matcher.find(text)
+        if (hits.isEmpty()) {
+            showMessage("No alert", "None of your keywords are in this text.")
+            return
+        }
+        val kws = hits.map { it.keyword }
+        val found = "Found: ${kws.joinToString(", ")}"
+        if (!prefs.aiEnabled || prefs.apiKey.isBlank()) {
+            showMessage("This would send an alert", "$found\n\nThe AI check is off, so every keyword match is sent.")
+            return
+        }
+        snack("Asking the AI…")
+        val snippet = matcher.snippet(text, hits.first())
+        Thread {
+            val v = AiChecker.check(prefs.apiKey, prefs.model, prefs.concern, "Keyword Guard test", "typed", kws, snippet)
+            val (title, body) = when {
+                v.ok && v.alert -> "This would send an alert" to "$found\n\nAI: ${v.reason}"
+                v.ok -> "No alert: false alarm" to "$found\n\nAI: ${v.reason}"
+                prefs.alertWhenAiFails -> "This would send an alert" to "$found\n\nThe AI check failed (${v.reason}), so the alert goes out anyway."
+                else -> "No alert" to "$found\n\nThe AI check failed (${v.reason}), and you chose not to alert in that case."
+            }
+            runOnUiThread { showMessage(title, body) }
+        }.start()
+    }
+
+    private fun renderLog() {
+        logList.removeAllViews()
+        val entries = prefs.logText().lines().filter { it.isNotBlank() }
+        if (entries.isEmpty()) {
+            logList.addView(logText("Nothing yet. Alerts and skipped false alarms show up here.", R.style.KG_Text_Help, 10))
+            return
+        }
+        entries.forEachIndexed { i, entry ->
+            if (i > 0) logList.addView(View(this).apply {
+                setBackgroundColor(ContextCompat.getColor(context, R.color.m_outline_variant))
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1))
+            })
+            // Entries are stored as "<time>  <what happened>".
+            val time = entry.substringBefore("  ", "")
+            val what = entry.substringAfter("  ", entry)
+            if (time.isNotEmpty()) {
+                logList.addView(logText(time, com.google.android.material.R.style.TextAppearance_Material3_LabelSmall, 10).apply {
+                    setTextColor(ContextCompat.getColor(context, R.color.m_on_surface_variant))
+                })
+            }
+            logList.addView(logText(what, com.google.android.material.R.style.TextAppearance_Material3_BodyMedium, if (time.isEmpty()) 10 else 2).apply {
+                setTextColor(ContextCompat.getColor(context, R.color.m_on_surface))
+                updatePadding(bottom = dp(10))
+            })
+        }
+    }
+
+    private fun logText(text: String, appearance: Int, topDp: Int) = TextView(this).apply {
+        setTextAppearance(appearance)
+        this.text = text
+        setTextIsSelectable(true)
+        updatePadding(top = dp(topDp))
+    }
+
+    // ---- helpers --------------------------------------------------------------------------------
+
+    private fun snack(msg: String) = Snackbar.make(scroll, msg, Snackbar.LENGTH_SHORT).show()
+
+    private fun showMessage(title: String, message: String) {
+        if (isFinishing) return
+        MaterialAlertDialogBuilder(this).setTitle(title).setMessage(message).setPositiveButton("OK", null).show()
+    }
+
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).roundToInt()
+
+    companion object {
+        private const val UNLOCK_MS = 5 * 60_000L
+    }
+
+    private fun plural(n: Int, one: String, many: String = one + "s") = "$n ${if (n == 1) one else many}"
+}

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string-array name="models">
+        <item>claude-opus-5-5</item>
+        <item>claude-sonnet-5-5</item>
+        <item>claude-haiku-5-5</item>
+    </string-array>
+</resources>

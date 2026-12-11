@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Keyword Guard</string>
+    <string name="accessibility_description">Keyword Guard checks text you type, paste or select in any app for keywords you chose, and alerts the contacts you approved. Password fields are skipped. Typed text is checked in memory and never stored.</string>
+    <string name="admin_description">Stops Keyword Guard from being uninstalled, force-stopped or having its storage cleared without your contacts being told.</string>
+</resources>

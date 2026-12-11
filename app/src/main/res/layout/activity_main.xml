@@ -1,0 +1,617 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+<androidx.core.widget.NestedScrollView
+    android:id="@+id/scroll"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="?android:attr/colorBackground"
+    android:clipToPadding="false">
+
+    <LinearLayout
+        android:id="@+id/content"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingBottom="40dp">
+
+        <!-- ============ Watch header: the lamp is on when monitoring runs ============ -->
+        <LinearLayout
+            android:id="@+id/header"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_header"
+            android:gravity="center_horizontal"
+            android:orientation="vertical"
+            android:paddingHorizontal="24dp"
+            android:paddingTop="16dp"
+            android:paddingBottom="28dp">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:fontFamily="@font/bricolage"
+                android:fontVariationSettings="'wght' 600, 'opsz' 14"
+                android:text="@string/app_name"
+                android:textColor="@color/on_header_soft"
+                android:textSize="16sp" />
+
+            <FrameLayout
+                android:layout_width="184dp"
+                android:layout_height="184dp"
+                android:layout_marginTop="4dp">
+
+                <View
+                    android:id="@+id/lampGlow"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:background="@drawable/lamp_glow" />
+
+                <FrameLayout
+                    android:id="@+id/lampRing"
+                    android:layout_width="108dp"
+                    android:layout_height="108dp"
+                    android:layout_gravity="center"
+                    android:background="@drawable/lamp_ring_on">
+
+                    <ImageView
+                        android:id="@+id/lampIcon"
+                        android:layout_width="48dp"
+                        android:layout_height="48dp"
+                        android:layout_gravity="center"
+                        android:importantForAccessibility="no"
+                        android:src="@drawable/ic_shield_on"
+                        app:tint="@color/lamp" />
+                </FrameLayout>
+            </FrameLayout>
+
+            <TextView
+                android:id="@+id/statusTitle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="-14dp"
+                android:accessibilityLiveRegion="polite"
+                android:gravity="center"
+                android:textAppearance="@style/KG.Text.Status" />
+
+            <TextView
+                android:id="@+id/statusDetail"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:gravity="center"
+                android:maxWidth="320dp"
+                android:textColor="@color/on_header_soft"
+                android:textSize="15sp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnTurnOn"
+                style="@style/KG.Button.Lamp"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="20dp"
+                android:text="Turn on monitoring" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnAccessibility"
+                style="@style/KG.Button.OnHeader"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="20dp"
+                android:text="Accessibility settings" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnBattery"
+                style="@style/Widget.Material3.Button.TextButton.Icon"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="Keep it running in the background"
+                android:textColor="@color/lamp"
+                app:icon="@drawable/ic_bolt"
+                app:iconTint="@color/lamp" />
+        </LinearLayout>
+
+        <!-- ============ Lock banner (only when a PIN is set) ============ -->
+        <LinearLayout
+            android:id="@+id/lockBanner"
+            style="@style/KG.Panel"
+            android:layout_marginTop="16dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingVertical="12dp">
+
+            <FrameLayout
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="@drawable/bg_icon_circle">
+                <ImageView
+                    android:id="@+id/lockIcon"
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:layout_gravity="center"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_lock"
+                    app:tint="?attr/colorOnPrimaryContainer" />
+            </FrameLayout>
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="14dp"
+                android:layout_weight="1"
+                android:orientation="vertical">
+                <TextView
+                    android:id="@+id/lockTitle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:textAppearance="@style/KG.Text.RowTitle" />
+                <TextView
+                    android:id="@+id/lockDetail"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:textAppearance="@style/KG.Text.Help" />
+            </LinearLayout>
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnLockToggle"
+                style="@style/Widget.Material3.Button.TonalButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content" />
+        </LinearLayout>
+
+        <!-- ============ Keywords ============ -->
+        <TextView style="@style/KG.SectionTitle" android:text="What to watch for" />
+        <TextView
+            style="@style/KG.SectionHelp"
+            android:text="Not case-sensitive, whole words only. End a word with * to match how it starts: gambl* catches gamble and gambling." />
+
+        <com.google.android.material.chip.ChipGroup
+            android:id="@+id/keywordChips"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="20dp"
+            android:layout_marginTop="12dp"
+            app:chipSpacingHorizontal="8dp" />
+
+        <TextView
+            android:id="@+id/keywordsEmpty"
+            style="@style/KG.SectionHelp"
+            android:layout_marginTop="12dp"
+            android:text="No keywords yet. Add the words you want to be held accountable for."
+            android:textColor="@color/ember" />
+
+        <com.google.android.material.textfield.TextInputLayout
+            android:id="@+id/keywordInputLayout"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="20dp"
+            android:layout_marginTop="12dp"
+            android:hint="Add a keyword or phrase"
+            app:endIconContentDescription="Add keyword"
+            app:endIconDrawable="@drawable/ic_add"
+            app:endIconMode="custom"
+            app:endIconTint="?attr/colorPrimary">
+
+            <com.google.android.material.textfield.TextInputEditText
+                android:id="@+id/keywordInput"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:imeOptions="actionDone"
+                android:inputType="text|textNoSuggestions" />
+        </com.google.android.material.textfield.TextInputLayout>
+
+        <!-- ============ Contacts ============ -->
+        <TextView style="@style/KG.SectionTitle" android:text="Who gets alerted" />
+        <TextView
+            style="@style/KG.SectionHelp"
+            android:text="Only these people get a message when a keyword comes up." />
+
+        <LinearLayout
+            android:id="@+id/contactList"
+            style="@style/KG.Panel" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="16dp"
+            android:layout_marginTop="10dp"
+            android:orientation="horizontal">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnFindChats"
+                style="@style/Widget.Material3.Button.TonalButton.Icon"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="6dp"
+                android:layout_weight="1"
+                android:text="Find on Telegram"
+                app:icon="@drawable/ic_send" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnPickContact"
+                style="@style/Widget.Material3.Button.TonalButton.Icon"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:layout_weight="1"
+                android:text="Add for SMS"
+                app:icon="@drawable/ic_person_add" />
+        </LinearLayout>
+
+        <com.google.android.material.textfield.TextInputLayout
+            android:id="@+id/phoneInputLayout"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="20dp"
+            android:layout_marginTop="10dp"
+            android:hint="Or type a phone number for SMS"
+            app:endIconContentDescription="Add phone number"
+            app:endIconDrawable="@drawable/ic_add"
+            app:endIconMode="custom"
+            app:endIconTint="?attr/colorPrimary"
+            app:placeholderText="+15551234567">
+
+            <com.google.android.material.textfield.TextInputEditText
+                android:id="@+id/phoneInput"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:imeOptions="actionDone"
+                android:inputType="phone" />
+        </com.google.android.material.textfield.TextInputLayout>
+
+        <com.google.android.material.textfield.TextInputLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="20dp"
+            android:layout_marginTop="10dp"
+            android:id="@+id/telegramTokenLayout"
+            android:hint="Telegram bot token"
+            app:endIconMode="password_toggle"
+            app:helperText="Make a bot with @BotFather and paste its token here. Each contact opens your bot and presses Start, then you tap Find on Telegram.">
+
+            <com.google.android.material.textfield.TextInputEditText
+                android:id="@+id/telegramToken"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:inputType="textPassword" />
+        </com.google.android.material.textfield.TextInputLayout>
+
+        <!-- ============ AI check ============ -->
+        <TextView style="@style/KG.SectionTitle" android:text="AI check" />
+        <TextView
+            style="@style/KG.SectionHelp"
+            android:text="Before alerting anyone, Claude reads the few lines around the keyword and skips false alarms, like “I bet it rains”." />
+
+        <LinearLayout style="@style/KG.Panel">
+
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/aiEnabled"
+                style="@style/KG.SwitchRow"
+                android:text="Ask the AI before alerting" />
+
+            <com.google.android.material.textfield.TextInputLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:id="@+id/concernLayout"
+                android:hint="What you want to be held accountable for"
+                app:placeholderText="I’m trying to stop online gambling and sports betting.">
+
+                <com.google.android.material.textfield.TextInputEditText
+                    android:id="@+id/concern"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="top"
+                    android:inputType="textMultiLine|textCapSentences"
+                    android:minLines="2" />
+            </com.google.android.material.textfield.TextInputLayout>
+
+            <com.google.android.material.textfield.TextInputLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:id="@+id/apiKeyLayout"
+                android:hint="Anthropic API key"
+                app:endIconMode="password_toggle"
+                app:helperText="From console.anthropic.com. Stored only on this phone.">
+
+                <com.google.android.material.textfield.TextInputEditText
+                    android:id="@+id/apiKey"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:inputType="textPassword" />
+            </com.google.android.material.textfield.TextInputLayout>
+
+            <com.google.android.material.textfield.TextInputLayout
+                style="@style/Widget.Material3.TextInputLayout.OutlinedBox.ExposedDropdownMenu"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:id="@+id/modelLayout"
+                android:hint="Model"
+                app:helperText="Opus is the most careful judge. Haiku is fastest and cheapest."
+                app:shapeAppearance="@style/KG.Shape.Field">
+
+                <com.google.android.material.textfield.MaterialAutoCompleteTextView
+                    android:id="@+id/model"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:inputType="text|textNoSuggestions"
+                    app:simpleItems="@array/models" />
+            </com.google.android.material.textfield.TextInputLayout>
+
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/alertWhenAiFails"
+                style="@style/KG.SwitchRow"
+                android:layout_marginTop="6dp"
+                android:text="Alert anyway if the AI can’t be reached" />
+        </LinearLayout>
+
+        <!-- ============ Alert settings ============ -->
+        <TextView style="@style/KG.SectionTitle" android:text="Alert settings" />
+
+        <LinearLayout style="@style/KG.Panel">
+
+            <com.google.android.material.textfield.TextInputLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:id="@+id/ownerNameLayout"
+                android:hint="Your name"
+                app:helperText="Shown in alerts, so your contacts know who they’re from.">
+
+                <com.google.android.material.textfield.TextInputEditText
+                    android:id="@+id/ownerName"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:inputType="textPersonName|textCapWords" />
+            </com.google.android.material.textfield.TextInputLayout>
+
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/includeText"
+                style="@style/KG.SwitchRow"
+                android:layout_marginTop="8dp"
+                android:text="Include the text around the keyword" />
+
+            <View style="@style/KG.Divider" />
+
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/tamperAlert"
+                style="@style/KG.SwitchRow"
+                android:text="Tell my contacts if monitoring is turned off" />
+
+            <View style="@style/KG.Divider" />
+
+            <TextView
+                android:id="@+id/cooldownLabel"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:textAppearance="@style/KG.Text.RowTitle" />
+
+            <com.google.android.material.slider.Slider
+                android:id="@+id/cooldownSlider"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:contentDescription="Minutes before the same keyword alerts again"
+                android:stepSize="5"
+                app:tickVisible="false"
+                android:valueFrom="0"
+                android:valueTo="60" />
+        </LinearLayout>
+
+        <!-- ============ Alert message ============ -->
+        <TextView style="@style/KG.SectionTitle" android:text="Alert message" />
+        <TextView
+            style="@style/KG.SectionHelp"
+            android:text="This is what your contacts receive. Tap a detail to add it where the cursor is. A line is left out when its details are empty, for example the typed text when you don’t share it." />
+
+        <LinearLayout style="@style/KG.Panel">
+
+            <com.google.android.material.textfield.TextInputLayout
+                android:id="@+id/templateLayout"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:hint="Message">
+
+                <com.google.android.material.textfield.TextInputEditText
+                    android:id="@+id/alertTemplate"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="top"
+                    android:inputType="textMultiLine|textCapSentences"
+                    android:minLines="5" />
+            </com.google.android.material.textfield.TextInputLayout>
+
+            <com.google.android.material.chip.ChipGroup
+                android:id="@+id/placeholderChips"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                app:chipSpacingVertical="0dp" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:text="Preview with sample details"
+                android:textAppearance="@style/KG.Text.Help" />
+
+            <TextView
+                android:id="@+id/templatePreview"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:background="@drawable/bg_log"
+                android:lineSpacingMultiplier="1.2"
+                android:padding="14dp"
+                android:textAppearance="@style/TextAppearance.Material3.BodyMedium"
+                android:textColor="?attr/colorOnSurface" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnResetTemplate"
+                style="@style/Widget.Material3.Button.TextButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="Reset to default" />
+        </LinearLayout>
+
+        <!-- ============ Settings lock ============ -->
+        <TextView style="@style/KG.SectionTitle" android:text="Settings lock" />
+        <TextView
+            style="@style/KG.SectionHelp"
+            android:text="With a PIN, removing keywords or contacts and changing settings needs the PIN. Adding keywords or contacts never does, since that only makes monitoring stricter." />
+
+        <LinearLayout style="@style/KG.Panel">
+
+            <TextView
+                android:id="@+id/pinStatus"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:textAppearance="@style/KG.Text.RowTitle" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:layout_marginBottom="6dp"
+                android:orientation="horizontal">
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnSetPin"
+                    style="@style/Widget.Material3.Button.TonalButton.Icon"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    app:icon="@drawable/ic_lock" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnRemovePin"
+                    style="@style/Widget.Material3.Button.TextButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:text="Remove PIN" />
+            </LinearLayout>
+
+            <View style="@style/KG.Divider" />
+
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/pinFailAlert"
+                style="@style/KG.SwitchRow"
+                android:text="Text my contacts after 3 wrong PIN tries" />
+
+            <View style="@style/KG.Divider" />
+
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/changeAlert"
+                style="@style/KG.SwitchRow"
+                android:text="Text my contacts when a keyword, contact or the PIN is removed" />
+
+            <View style="@style/KG.Divider" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:text="Uninstall protection"
+                android:textAppearance="@style/KG.Text.RowTitle" />
+
+            <TextView
+                android:id="@+id/adminStatus"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:textAppearance="@style/KG.Text.Help" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnAdmin"
+                style="@style/Widget.Material3.Button.TonalButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:layout_marginBottom="8dp" />
+        </LinearLayout>
+
+        <!-- ============ Try it ============ -->
+        <TextView style="@style/KG.SectionTitle" android:text="Try it" />
+        <TextView
+            style="@style/KG.SectionHelp"
+            android:text="Type a sentence to see whether it would trigger an alert. Nothing is sent." />
+
+        <LinearLayout style="@style/KG.Panel">
+
+            <com.google.android.material.textfield.TextInputLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:hint="Sample text">
+
+                <com.google.android.material.textfield.TextInputEditText
+                    android:id="@+id/testText"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:inputType="textMultiLine|textCapSentences" />
+            </com.google.android.material.textfield.TextInputLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:layout_marginBottom="6dp"
+                android:orientation="horizontal">
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnTestText"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="6dp"
+                    android:layout_weight="1"
+                    android:text="Check text" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnTestAlert"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp"
+                    android:layout_weight="1"
+                    android:text="Send test alert" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- ============ Activity ============ -->
+        <TextView style="@style/KG.SectionTitle" android:text="Recent activity" />
+        <TextView
+            style="@style/KG.SectionHelp"
+            android:text="Keyword, app and outcome only. What you typed is never kept." />
+
+        <LinearLayout
+            android:id="@+id/logList"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="16dp"
+            android:layout_marginTop="12dp"
+            android:background="@drawable/bg_log"
+            android:orientation="vertical"
+            android:paddingHorizontal="16dp"
+            android:paddingVertical="6dp" />
+    </LinearLayout>
+</androidx.core.widget.NestedScrollView>
+
+    <!-- Backdrop behind the status bar, faded in once the header scrolls away. -->
+    <View
+        android:id="@+id/statusScrim"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_gravity="top"
+        android:alpha="0"
+        android:background="?android:attr/colorBackground" />
+</FrameLayout>
