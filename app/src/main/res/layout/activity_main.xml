@@ -97,12 +97,23 @@
                 android:text="Turn on monitoring" />
 
             <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnAccessibility"
+                android:id="@+id/btnPause"
                 style="@style/KG.Button.OnHeader"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="20dp"
-                android:text="Accessibility settings" />
+                android:text="Pause for payment"
+                app:icon="@drawable/ic_pause"
+                app:iconTint="@color/on_header" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnAccessibility"
+                style="@style/Widget.Material3.Button.TextButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="Accessibility settings"
+                android:textColor="@color/on_header_soft" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnBattery"
@@ -177,6 +188,39 @@
             android:layout_marginHorizontal="20dp"
             android:layout_marginTop="12dp"
             app:chipSpacingHorizontal="8dp" />
+
+        <!-- Shown instead of the chips while a PIN is set and the settings are locked. -->
+        <LinearLayout
+            android:id="@+id/keywordsHidden"
+            style="@style/KG.Panel"
+            android:layout_marginTop="12dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingVertical="8dp"
+            android:visibility="gone">
+
+            <ImageView
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:importantForAccessibility="no"
+                android:src="@drawable/ic_lock"
+                app:tint="?attr/colorOnSurfaceVariant" />
+
+            <TextView
+                android:id="@+id/keywordsHiddenText"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="12dp"
+                android:layout_weight="1"
+                android:textAppearance="@style/KG.Text.RowTitle" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnShowKeywords"
+                style="@style/Widget.Material3.Button.TextButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Show" />
+        </LinearLayout>
 
         <TextView
             android:id="@+id/keywordsEmpty"
@@ -280,6 +324,45 @@
                 android:layout_height="wrap_content"
                 android:inputType="textPassword" />
         </com.google.android.material.textfield.TextInputLayout>
+
+        <!-- ============ Payment apps ============ -->
+        <TextView style="@style/KG.SectionTitle" android:text="Payment apps" />
+        <TextView
+            style="@style/KG.SectionHelp"
+            android:text="GPay and most UPI and bank apps refuse to pay while monitoring is on. Add them here, then tap Pause for payment at the top when you need to pay." />
+
+        <LinearLayout style="@style/KG.Panel">
+
+            <LinearLayout
+                android:id="@+id/paymentList"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnAddPaymentApp"
+                style="@style/Widget.Material3.Button.TonalButton.Icon"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="Add payment app"
+                app:icon="@drawable/ic_add" />
+
+            <View style="@style/KG.Divider" />
+
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/pauseAlertEach"
+                style="@style/KG.SwitchRow"
+                android:text="Text my contacts every time I pause" />
+
+            <TextView
+                android:id="@+id/pauseHelp"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="12dp"
+                android:text="Either way, they get a text if monitoring isn’t back on within 5 minutes."
+                android:textAppearance="@style/KG.Text.Help" />
+        </LinearLayout>
 
         <!-- ============ AI check ============ -->
         <TextView style="@style/KG.SectionTitle" android:text="AI check" />
@@ -467,7 +550,7 @@
         <TextView style="@style/KG.SectionTitle" android:text="Settings lock" />
         <TextView
             style="@style/KG.SectionHelp"
-            android:text="With a PIN, removing keywords or contacts and changing settings needs the PIN. Adding keywords or contacts never does, since that only makes monitoring stricter." />
+            android:text="With a PIN, your keywords are hidden, and removing keywords or contacts or changing settings needs the PIN. Adding keywords or contacts never does, since that only makes monitoring stricter." />
 
         <LinearLayout style="@style/KG.Panel">
 

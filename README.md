@@ -67,7 +67,8 @@ A line is left out when all its details are empty. For example, `AI: {reason}` d
 
 Under **Settings lock**, tap **Set a PIN** (4 to 8 digits). Once it's set:
 
-- **Needs the PIN:** removing keywords or contacts, changing any setting or the alert message, and changing or removing the PIN.
+- **Keywords are hidden:** "What to watch for" shows only "3 keywords hidden". Tap **Show** and enter the PIN to see them. Keywords in Recent activity show as “•••” while locked.
+- **Needs the PIN:** seeing or removing keywords, removing contacts, changing any setting or the alert message, and changing or removing the PIN.
 - **Never needs the PIN:** adding keywords or contacts, since that only makes monitoring stricter.
 - **Unlocking:** tap **Unlock** in the banner at the top. Settings lock again after 5 minutes, or as soon as you leave the app.
 - **Wrong PINs:** after 3 wrong tries you have to wait 30 seconds, and the wait doubles every 3 more tries (up to 10 minutes). Your contacts get a text after every 3 wrong tries, unless you turn that off.
@@ -75,6 +76,24 @@ Under **Settings lock**, tap **Set a PIN** (4 to 8 digits). Once it's set:
 - **Forgotten PIN:** there's no way to reset it inside the app. Clear the app's storage (Settings → Apps → Keyword Guard → Storage & cache → Clear storage), which also erases your keywords and contacts, then set it up again. If uninstall protection is on, turn it off first (see below). That texts your contacts.
 
 The PIN is stored only as a salted hash on the phone. The PIN protects the app's own settings. It can't stop someone from turning monitoring off in Android's settings, but doing that still alerts your contacts.
+
+## Pause for payment (GPay, PhonePe, bank apps)
+
+GPay and most UPI and bank apps refuse to pay while an app like Keyword Guard has accessibility access switched on. They check when they start, so turning monitoring off isn't enough; the payment app also has to be restarted.
+
+**Once:** under **Payment apps**, tap **Add payment app** and tick the apps that block you. Payment and bank apps are marked so they're easy to find, and there's a search box. Allow notifications when asked.
+
+**Each payment:**
+
+1. Tap **Pause for payment** at the top. If you picked more than one app, choose which.
+2. Monitoring switches off, and the app's App info page opens. Tap **Force stop** → **OK**, then **Open**, and pay.
+3. Tap the **Paused for GPay** notification (or **Turn monitoring back on** in Keyword Guard). It opens Accessibility settings; switch Keyword Guard back on.
+
+Recent activity then shows "Paused for GPay for 2 min". Your contacts get no text.
+
+**The time limit:** if monitoring isn't back on within 5 minutes, your contacts get *"Keyword Guard: [name] paused monitoring for a payment in GPay at 2:30 PM and hasn't turned it back on."* Turn on **Text my contacts every time I pause** if you'd rather they always know. Turning that off needs the PIN.
+
+Nothing is watched during a pause, in any app. Android doesn't let an app force-stop another app or switch its own monitoring back on, so those taps stay with you.
 
 ## Uninstall protection
 
@@ -114,7 +133,7 @@ The off-text goes out by SMS first, because Android hands it to the phone's mess
 - **Keywords:** add each one as a chip (or several at once, separated by commas). Case-insensitive, whole words. `gambl*` matches word starts. Phrases like `online betting` also match `online-betting`.
 - **Minutes before the same keyword alerts again:** stops one search from sending ten alerts (default 10).
 - **Include the text around the keyword:** turn this off if you'd rather contacts only see the keyword and app name.
-- **Recent activity:** shows keyword, app and decision (sent / skipped by AI). The typed text is never shown here.
+- **Recent activity:** the last 5 things that happened: alerts (keyword, app, sent or skipped by the AI), pauses, PIN and setting changes, and monitoring switched on or off. A repeat of the line just before it isn't added, and Android restarting the app in the background isn't logged. The typed text is never shown here.
 
 ## Files
 
@@ -123,6 +142,7 @@ The off-text goes out by SMS first, because Android hands it to the phone's mess
 - `AiChecker.kt`: the Claude check (official Anthropic Java SDK).
 - `AlertSender.kt`: Telegram Bot API and SMS.
 - `SmsSplitter.kt`: splits long texts into SMS parts when Android won't do it for the app (unit-tested).
+- `Pause.kt`: pause for payment, the 5-minute limit and its reminder notification.
 - `AdminReceiver.kt`, `res/xml/device_admin.xml`: uninstall protection, and the text sent when it's turned off.
 - `AlertTemplate.kt`: fills in the custom alert message (unit-tested).
 - `PinHasher.kt`: PIN hashing and the wrong-try wait times (unit-tested).

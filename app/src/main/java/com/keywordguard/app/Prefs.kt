@@ -115,6 +115,45 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("change_alert", true)
         set(v) = sp.edit().putBoolean("change_alert", v).apply()
 
+    // ---- pause for payment ----
+
+    /** Package names of apps (GPay, PhonePe…) that refuse to work while monitoring is on. One per line. */
+    var paymentAppsText: String
+        get() = sp.getString("payment_apps", "") ?: ""
+        set(v) = sp.edit().putString("payment_apps", v).apply()
+
+    fun paymentApps(): List<String> = linesOf(paymentAppsText)
+
+    /** Package of the app the current pause is for. Blank when not paused. */
+    var pauseApp: String
+        get() = sp.getString("pause_app", "") ?: ""
+        set(v) = sp.edit().putString("pause_app", v).apply()
+
+    var pauseStartedAt: Long
+        get() = sp.getLong("pause_started_at", 0L)
+        set(v) = sp.edit().putLong("pause_started_at", v).apply()
+
+    /** When contacts get told that monitoring wasn't turned back on. 0 when not paused. */
+    var pauseDeadline: Long
+        get() = sp.getLong("pause_deadline", 0L)
+        set(v) = sp.edit().putLong("pause_deadline", v).apply()
+
+    val isPaused: Boolean get() = pauseDeadline != 0L
+
+    fun clearPause() {
+        sp.edit().remove("pause_app").remove("pause_started_at").remove("pause_deadline").apply()
+    }
+
+    /** Text contacts every time monitoring is paused for a payment, not only when it isn't turned back on. */
+    var pauseAlertEach: Boolean
+        get() = sp.getBoolean("pause_alert_each", false)
+        set(v) = sp.edit().putBoolean("pause_alert_each", v).apply()
+
+    /** Whether the log last said monitoring was on, so restarts by Android don't fill the log. */
+    var loggedMonitoringOn: Boolean
+        get() = sp.getBoolean("logged_monitoring_on", false)
+        set(v) = sp.edit().putBoolean("logged_monitoring_on", v).apply()
+
     fun keywordList(): List<String> = linesOf(keywordsText)
 
     fun telegramChatIds(): List<String> = linesOf(telegramChatsText)
@@ -126,9 +165,13 @@ class Prefs(context: Context) {
         .filter { it.isNotEmpty() }
 
     /** Short activity log shown in the app (keyword, app and decision only — never the typed text). */
+    @Synchronized
     fun addLog(line: String) {
+        val old = logText().lines().filter { it.isNotBlank() }
+        // The same thing twice in a row adds nothing; keep the first one.
+        if (old.firstOrNull()?.substringAfter("  ", "") == line) return
         val stamp = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date())
-        val lines = (listOf("$stamp  $line") + logText().lines()).filter { it.isNotBlank() }.take(MAX_LOG)
+        val lines = (listOf("$stamp  $line") + old).take(MAX_LOG)
         sp.edit().putString("log", lines.joinToString("\n")).apply()
     }
 

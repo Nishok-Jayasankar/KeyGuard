@@ -46,7 +46,13 @@ class KeywordMonitorService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         prefs = Prefs(this)
-        prefs.addLog("Monitoring started")
+        instance = this
+        when {
+            prefs.isPaused -> Pause.end(this, prefs)        // back on after a payment
+            !prefs.loggedMonitoringOn -> prefs.addLog("Monitoring turned on")
+        }
+        // Android also restarts the service by itself now and then; that isn't worth a log line.
+        prefs.loggedMonitoringOn = true
         clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
         clipboard?.addPrimaryClipChangedListener(clipListener)
     }
@@ -109,7 +115,21 @@ class KeywordMonitorService : AccessibilityService() {
 
     /** Called when the owner turns the service off in Accessibility settings. */
     override fun onUnbind(intent: Intent?): Boolean {
+        if (instance === this) instance = null
         if (::prefs.isInitialized) {
+            prefs.loggedMonitoringOn = false
+            if (prefs.isPaused) {
+                // Turned off on purpose for a payment app. Pause.kt handles the reminder and the time limit.
+                if (prefs.pauseAlertEach) {
+                    val name = prefs.ownerName.ifBlank { "Your contact" }
+                    val msg = "⏸ Keyword Guard: $name paused monitoring for a payment in " +
+                        "${Pause.appLabel(this, prefs.pauseApp)} at ${now()}. It should be back on within 5 minutes."
+                    val t = Thread { runCatching { AlertSender.sendAll(this, prefs, msg) } }
+                    t.start()
+                    runCatching { t.join(4000) }
+                }
+                return super.onUnbind(intent)
+            }
             prefs.addLog("Monitoring turned off")
             if (prefs.tamperAlert) {
                 val name = prefs.ownerName.ifBlank { "Your contact" }
@@ -124,6 +144,7 @@ class KeywordMonitorService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        if (instance === this) instance = null
         clipboard?.removePrimaryClipChangedListener(clipListener)
         main.removeCallbacksAndMessages(null)
         worker.shutdown()
@@ -258,6 +279,11 @@ class KeywordMonitorService : AccessibilityService() {
         DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date())
 
     companion object {
+        /** The running service, so the app can switch it off for a payment pause. */
+        @Volatile
+        var instance: KeywordMonitorService? = null
+            private set
+
         private const val TAG = "KeywordGuard"
         private const val DEBOUNCE_MS = 2500L
         private const val FOCUS_CHECK_MS = 500L
