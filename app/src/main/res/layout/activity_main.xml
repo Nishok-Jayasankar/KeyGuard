@@ -471,6 +471,25 @@
             <View style="@style/KG.Divider" />
 
             <TextView
+                android:id="@+id/typingPauseLabel"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:textAppearance="@style/KG.Text.RowTitle" />
+
+            <com.google.android.material.slider.Slider
+                android:id="@+id/typingPauseSlider"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:contentDescription="Seconds to wait after typing stops before checking"
+                android:stepSize="1"
+                android:valueFrom="2"
+                android:valueTo="15"
+                app:tickVisible="false" />
+
+            <View style="@style/KG.Divider" />
+
+            <TextView
                 android:id="@+id/cooldownLabel"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"

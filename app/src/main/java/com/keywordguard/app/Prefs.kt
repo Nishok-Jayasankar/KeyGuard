@@ -62,6 +62,11 @@ class Prefs(context: Context) {
         get() = sp.getInt("cooldown_minutes", 10)
         set(v) = sp.edit().putInt("cooldown_minutes", v.coerceIn(0, 24 * 60)).apply()
 
+    /** Seconds to wait after typing stops before checking, so typos can be fixed first. */
+    var typingPauseSeconds: Int
+        get() = sp.getInt("typing_pause_seconds", DEFAULT_TYPING_PAUSE).coerceIn(MIN_TYPING_PAUSE, MAX_TYPING_PAUSE)
+        set(v) = sp.edit().putInt("typing_pause_seconds", v.coerceIn(MIN_TYPING_PAUSE, MAX_TYPING_PAUSE)).apply()
+
     var tamperAlert: Boolean
         get() = sp.getBoolean("tamper_alert", true)
         set(v) = sp.edit().putBoolean("tamper_alert", v).apply()
@@ -183,6 +188,9 @@ class Prefs(context: Context) {
 
     companion object {
         const val DEFAULT_MODEL = "claude-opus-5-5"
+        const val DEFAULT_TYPING_PAUSE = 5
+        const val MIN_TYPING_PAUSE = 2
+        const val MAX_TYPING_PAUSE = 15
         private const val MAX_LOG = 40
     }
 }

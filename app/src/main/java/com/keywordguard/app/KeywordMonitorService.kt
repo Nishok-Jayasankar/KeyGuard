@@ -65,8 +65,11 @@ class KeywordMonitorService : AccessibilityService() {
         when (event.eventType) {
             AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED -> {
                 // Fires on every keystroke and on paste; event.text holds the field's full text.
+                // An emptied box (message sent) may report its grey placeholder instead, so check for that.
                 val text = event.text.joinToString("")
-                onText(fieldKey(event), pkg, text, "typed or pasted")
+                val showingHint = event.source?.isShowingHintText == true ||
+                    (event.addedCount == 0 && event.removedCount > 0 && event.removedCount >= (event.beforeText?.length ?: Int.MAX_VALUE))
+                onText(fieldKey(event), pkg, if (showingHint) "" else text, "typed or pasted")
             }
             AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED -> {
                 // Fires when you select text (e.g. to copy it). Only real selections, not cursor moves.
@@ -105,8 +108,8 @@ class KeywordMonitorService : AccessibilityService() {
         } ?: return
         val pkg = node.packageName?.toString() ?: return
         if (pkg == packageName || node.isPassword || !node.isEditable) return
-        if (node.isShowingHintText) return      // grey placeholder like "Search or type URL", not typed text
-        val text = node.text?.toString() ?: return
+        // A grey placeholder like "Search or type URL" means the box is empty.
+        val text = if (node.isShowingHintText) "" else node.text?.toString() ?: return
         // Same key as text-changed events for this box, so both routes share one pending alert.
         onText("$pkg|${node.windowId}|${node.className}", pkg, text, "typed or pasted")
     }
@@ -166,15 +169,24 @@ class KeywordMonitorService : AccessibilityService() {
 
     /**
      * Remember the latest version of a field's text that contains a keyword, and check it once
-     * typing pauses. Waiting means the AI sees the whole sentence, not just the first word.
-     * If the field is cleared (message sent, search submitted), check right away.
+     * typing pauses (Settings: "Check after I stop typing"). Waiting lets typos be fixed and lets
+     * the AI see the whole sentence, not just the first word.
+     *
+     * - Edited so the keyword is gone before the wait ends: nothing is sent. It was a correction.
+     * - Box cleared (message sent, search submitted, or everything deleted): check right away,
+     *   using the last version that had the keyword.
      */
     private fun onText(key: String, pkg: String, rawText: String, how: String) {
         val m = currentMatcher()
         if (m.isEmpty) return
         val text = if (rawText.length > MAX_TEXT) rawText.takeLast(MAX_TEXT) else rawText
 
-        if (m.find(text).isNotEmpty()) pending[key] = Pending(pkg, text, how)
+        if (m.find(text).isNotEmpty()) {
+            pending[key] = Pending(pkg, text, how)
+        } else if (text.isNotBlank() && pending.remove(key) != null) {
+            flushers.remove(key)?.let { main.removeCallbacks(it) }
+            return
+        }
         if (!pending.containsKey(key)) return
 
         flushers[key]?.let { main.removeCallbacks(it) }
@@ -183,7 +195,7 @@ class KeywordMonitorService : AccessibilityService() {
         } else {
             val r = Runnable { flush(key) }
             flushers[key] = r
-            main.postDelayed(r, DEBOUNCE_MS)
+            main.postDelayed(r, prefs.typingPauseSeconds * 1000L)
         }
     }
 
@@ -285,7 +297,6 @@ class KeywordMonitorService : AccessibilityService() {
             private set
 
         private const val TAG = "KeywordGuard"
-        private const val DEBOUNCE_MS = 2500L
         private const val FOCUS_CHECK_MS = 500L
         private const val MAX_TEXT = 5000
     }

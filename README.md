@@ -131,6 +131,7 @@ The off-text goes out by SMS first, because Android hands it to the phone's mess
 ## Settings reference
 
 - **Keywords:** add each one as a chip (or several at once, separated by commas). Case-insensitive, whole words. `gambl*` matches word starts. Phrases like `online betting` also match `online-betting`.
+- **Seconds after I stop typing:** how long it waits before checking, so you can fix a typo first (default 5, 2 to 15). If you edit the keyword out within that time, no alert is sent. If the box is emptied (you sent the message or ran the search), it checks right away. Changing this needs the PIN.
 - **Minutes before the same keyword alerts again:** stops one search from sending ten alerts (default 10).
 - **Include the text around the keyword:** turn this off if you'd rather contacts only see the keyword and app name.
 - **Recent activity:** the last 5 things that happened: alerts (keyword, app, sent or skipped by the AI), pauses, PIN and setting changes, and monitoring switched on or off. A repeat of the line just before it isn't added, and Android restarting the app in the background isn't logged. The typed text is never shown here.

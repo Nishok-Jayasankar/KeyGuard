@@ -710,10 +710,12 @@ class MainActivity : AppCompatActivity() {
         val includeText = findViewById<MaterialSwitch>(R.id.includeText)
         val tamperAlert = findViewById<MaterialSwitch>(R.id.tamperAlert)
         val cooldown = findViewById<Slider>(R.id.cooldownSlider)
+        val typingPause = findViewById<Slider>(R.id.typingPauseSlider)
+        val typingPauseLabel = findViewById<TextView>(R.id.typingPauseLabel)
         lockedViews += listOf<View>(
             aiEnabled, findViewById(R.id.concernLayout), findViewById(R.id.apiKeyLayout),
             findViewById(R.id.modelLayout), alertWhenAiFails, findViewById(R.id.ownerNameLayout),
-            includeText, tamperAlert, cooldown, findViewById(R.id.telegramTokenLayout),
+            includeText, tamperAlert, cooldown, typingPause, findViewById(R.id.telegramTokenLayout),
         )
 
         aiEnabled.isChecked = prefs.aiEnabled
@@ -736,6 +738,16 @@ class MainActivity : AppCompatActivity() {
         ownerName.doAfterTextChanged { prefs.ownerName = it.toString(); updatePreview() }
         includeText.setOnCheckedChangeListener { _, v -> prefs.includeTextInAlert = v; updatePreview() }
         tamperAlert.setOnCheckedChangeListener { _, v -> prefs.tamperAlert = v }
+        val showPause = { s: Int ->
+            typingPauseLabel.text = "Check $s seconds after I stop typing, so I can fix typos first"
+        }
+        typingPause.value = prefs.typingPauseSeconds.toFloat()
+        showPause(prefs.typingPauseSeconds)
+        typingPause.setLabelFormatter { "${it.toInt()} s" }
+        typingPause.addOnChangeListener { _, v, _ ->
+            prefs.typingPauseSeconds = v.toInt()
+            showPause(v.toInt())
+        }
         cooldown.setLabelFormatter { "${it.toInt()} min" }
         cooldown.addOnChangeListener { _, v, _ ->
             prefs.cooldownMinutes = v.toInt()
