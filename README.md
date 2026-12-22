@@ -70,7 +70,7 @@ Under **Settings lock**, tap **Set a PIN** (4 to 8 digits). Once it's set:
 - **Keywords are hidden:** "What to watch for" shows only "3 keywords hidden". Tap **Show** and enter the PIN to see them. Keywords in Recent activity show as “•••” while locked.
 - **Needs the PIN:** seeing or removing keywords, removing contacts, changing any setting or the alert message, and changing or removing the PIN.
 - **Never needs the PIN:** adding keywords or contacts, since that only makes monitoring stricter.
-- **Unlocking:** tap **Unlock** in the banner at the top. Settings lock again after 5 minutes, or as soon as you leave the app.
+- **Unlocking:** tap **Unlock** in the banner at the top, or just tap any greyed-out setting and it asks for the PIN. Settings lock again after 5 minutes, or as soon as you leave the app.
 - **Wrong PINs:** after 3 wrong tries you have to wait 30 seconds, and the wait doubles every 3 more tries (up to 10 minutes). Your contacts get a text after every 3 wrong tries, unless you turn that off.
 - **Removals:** your contacts get a text when a keyword, a contact or the PIN is removed. A removed contact gets that message too. Turning either of these alerts off also sends your contacts a text.
 - **Forgotten PIN:** there's no way to reset it inside the app. Clear the app's storage (Settings → Apps → Keyword Guard → Storage & cache → Clear storage), which also erases your keywords and contacts, then set it up again. If uninstall protection is on, turn it off first (see below). That texts your contacts.

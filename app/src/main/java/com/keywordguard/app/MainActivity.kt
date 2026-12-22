@@ -18,7 +18,9 @@ import android.os.Looper
 import android.os.PowerManager
 import android.provider.ContactsContract
 import android.provider.Settings
+import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.inputmethod.EditorInfo
 import android.view.animation.AccelerateDecelerateInterpolator
 import android.widget.FrameLayout
@@ -1013,7 +1015,51 @@ class MainActivity : AppCompatActivity() {
         applyLock()
     }
 
-    private fun askToUnlock() {
+    // ---- tapping a locked setting asks for the PIN ----
+    // Greyed-out (disabled) views ignore taps, so the activity spots them on the way in.
+
+    private var lockedTap: View? = null
+    private var lockedTapX = 0f
+    private var lockedTapY = 0f
+
+    /** Locked controls currently on screen, including the alert message's placeholder chips. */
+    private fun lockedTargets(): List<View> =
+        lockedViews + (0 until placeholderChips.childCount).map { placeholderChips.getChildAt(it) } +
+            findViewById<View>(R.id.btnSetPin)
+
+    private fun View.contains(x: Float, y: Float): Boolean {
+        if (!isShown) return false
+        val at = IntArray(2)
+        getLocationOnScreen(at)
+        return x >= at[0] && x < at[0] + width && y >= at[1] && y < at[1] + height
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                lockedTap = if (isLocked()) {
+                    lockedTargets().firstOrNull { !it.isEnabled && it.contains(ev.rawX, ev.rawY) }
+                } else null
+                lockedTapX = ev.rawX
+                lockedTapY = ev.rawY
+            }
+            MotionEvent.ACTION_UP -> {
+                val target = lockedTap
+                lockedTap = null
+                val slop = ViewConfiguration.get(this).scaledTouchSlop
+                // A tap, not the start of a scroll.
+                if (target != null && isLocked() && Math.abs(ev.rawX - lockedTapX) < slop &&
+                    Math.abs(ev.rawY - lockedTapY) < slop
+                ) {
+                    askToUnlock(fromTap = true)
+                }
+            }
+            MotionEvent.ACTION_CANCEL -> lockedTap = null
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
+    private fun askToUnlock(fromTap: Boolean = false) {
         val waitMs = prefs.pinLockoutUntil - System.currentTimeMillis()
         if (waitMs > 0) {
             snack("Too many wrong tries. Try again in ${(waitMs / 1000) + 1} seconds.")
@@ -1029,6 +1075,7 @@ class MainActivity : AppCompatActivity() {
                 prefs.pinFailures = 0
                 dialog.dismiss()
                 unlockFor(UNLOCK_MS)
+                if (fromTap) snack("Unlocked. Tap the setting again to change it.")
             } else {
                 val failures = prefs.pinFailures + 1
                 prefs.pinFailures = failures
