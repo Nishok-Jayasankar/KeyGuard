@@ -51,9 +51,11 @@ class KeywordMonitorService : AccessibilityService() {
         prefs = Prefs(this)
         instance = this
         when {
-            prefs.isPaused -> Pause.end(this, prefs)        // back on after a payment
+            prefs.isPaused -> Pause.end(this, prefs)        // back on after a payment, or after getting back
+            prefs.offWhileAway -> {}                        // switched itself back on at one of your places
             !prefs.loggedMonitoringOn -> prefs.addLog("Monitoring turned on")
         }
+        prefs.offWhileAway = false
         // Android also restarts the service by itself now and then; that isn't worth a log line.
         prefs.loggedMonitoringOn = true
         clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
@@ -136,6 +138,8 @@ class KeywordMonitorService : AccessibilityService() {
     override fun onUnbind(intent: Intent?): Boolean {
         if (instance === this) instance = null
         if (::prefs.isInitialized) {
+            // Switched off by Places.sync because you left all your places: expected, nothing to report.
+            if (prefs.offWhileAway) return super.onUnbind(intent)
             prefs.loggedMonitoringOn = false
             if (prefs.isPaused) {
                 // Turned off on purpose for a payment. Pause.kt handles the reminder and the time limit.

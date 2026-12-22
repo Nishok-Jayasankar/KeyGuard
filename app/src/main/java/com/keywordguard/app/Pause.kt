@@ -13,26 +13,33 @@ import java.text.DateFormat
 import java.util.Date
 
 /**
- * Pause for payment. GPay and other UPI apps refuse to work while an accessibility service is on,
- * so monitoring switches itself off for up to 10 minutes. Turning it back on is up to the owner
- * (Android doesn't let an app do that itself). If it isn't back on in time, contacts get a text.
+ * Monitoring is off and the owner has 10 minutes to turn it back on, or contacts get a text.
+ *
+ * - [REASON_PAYMENT]: Pause for payment. GPay and other UPI apps refuse to work while an accessibility
+ *   service is on, so monitoring switches itself off.
+ * - [REASON_BACK]: the owner got back to one of their places, and Keyword Guard isn't allowed to switch
+ *   itself back on (see [Places.canTurnBackOn]).
  */
 object Pause {
 
     const val PAUSE_MS = 10 * 60_000L
     const val PAUSE_MINUTES = 10
+    const val REASON_PAYMENT = "payment"
+    const val REASON_BACK = "back"
     private const val CHANNEL = "pause"
     private const val NOTIFICATION_ID = 7
 
     /**
      * Starts a pause: records it, sets the time limit and shows the reminder.
-     * The caller then switches the service off. Returns the time monitoring should be back on by.
+     * For a payment the caller then switches the service off. Returns the time monitoring should be back on by.
      */
-    fun start(context: Context, prefs: Prefs): Long {
+    fun start(context: Context, prefs: Prefs, reason: String = REASON_PAYMENT, place: String = ""): Long {
         val now = System.currentTimeMillis()
         val deadline = now + PAUSE_MS
         prefs.pauseStartedAt = now
         prefs.pauseDeadline = deadline
+        prefs.pauseReason = reason
+        prefs.pausePlace = place
 
         val alarm = context.getSystemService(AlarmManager::class.java)
         // Exact, so contacts hear at 10 minutes, not 15. Without exact alarms Android may run it minutes late.
@@ -43,7 +50,7 @@ object Pause {
         }
         notify(
             context,
-            "Paused for a payment",
+            if (reason == REASON_BACK) "You’re back at $place" else "Paused for a payment",
             "Turn monitoring back on by ${time(deadline)}, or your contacts get a text. Tap to turn it on.",
             ongoing = true,
         )
@@ -53,7 +60,15 @@ object Pause {
     /** Monitoring is back on: log how long the pause lasted and tidy up. */
     fun end(context: Context, prefs: Prefs) {
         val minutes = ((System.currentTimeMillis() - prefs.pauseStartedAt) / 60_000L).coerceAtLeast(1)
-        prefs.addLog("Paused for a payment for $minutes min")
+        prefs.addLog(
+            if (prefs.pauseReason == REASON_BACK) "Monitoring turned back on $minutes min after getting back to ${prefs.pausePlace}"
+            else "Paused for a payment for $minutes min"
+        )
+        cancel(context, prefs)
+    }
+
+    /** Drops the pause without a log line (e.g. you left your places, so monitoring simply stays off). */
+    fun cancel(context: Context, prefs: Prefs) {
         prefs.clearPause()
         context.getSystemService(AlarmManager::class.java).cancel(timeoutIntent(context))
         context.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
@@ -75,8 +90,8 @@ object Pause {
         val nm = context.getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= 33 && !nm.areNotificationsEnabled()) return
         nm.createNotificationChannel(
-            NotificationChannel(CHANNEL, "Payment pause", NotificationManager.IMPORTANCE_HIGH).apply {
-                description = "Reminds you to turn monitoring back on after a payment"
+            NotificationChannel(CHANNEL, "Turn monitoring back on", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "Reminds you to turn monitoring back on after a payment, or when you’re back at your places"
             }
         )
         val open = PendingIntent.getActivity(
@@ -106,11 +121,25 @@ class PauseTimeoutReceiver : BroadcastReceiver() {
             Pause.end(context, prefs)
             return
         }
+        if (Places.isAway(prefs)) {
+            // Left the places again: monitoring is meant to be off now. It comes back on at the next arrival.
+            Pause.cancel(context, prefs)
+            prefs.offWhileAway = true
+            Places.updateNotification(context, prefs)
+            return
+        }
+        val back = prefs.pauseReason == Pause.REASON_BACK
+        val place = prefs.pausePlace
         val started = Pause.time(prefs.pauseStartedAt)
         prefs.clearPause()
         val name = prefs.ownerName.ifBlank { "Your contact" }
-        val msg = "⚠️ Keyword Guard: $name paused monitoring for a payment at $started " +
-            "and hasn’t turned it back on."
+        val msg = if (back) {
+            "⚠️ Keyword Guard: $name got back to $place at $started but hasn’t turned monitoring back on."
+        } else {
+            "⚠️ Keyword Guard: $name paused monitoring for a payment at $started and hasn’t turned it back on."
+        }
+        val log = if (back) "Back at $place at $started and monitoring not turned back on in ${Pause.PAUSE_MINUTES} min."
+        else "Paused for a payment at $started and not turned back on in ${Pause.PAUSE_MINUTES} min."
         Pause.notify(
             context,
             "Monitoring is still off",
@@ -121,7 +150,7 @@ class PauseTimeoutReceiver : BroadcastReceiver() {
         Thread {
             try {
                 val result = AlertSender.sendAll(context.applicationContext, prefs, msg)
-                prefs.addLog("Paused for a payment at $started and not turned back on in ${Pause.PAUSE_MINUTES} min. Alert ${result.summary()}")
+                prefs.addLog("$log Alert ${result.summary()}")
             } finally {
                 pending.finish()
             }

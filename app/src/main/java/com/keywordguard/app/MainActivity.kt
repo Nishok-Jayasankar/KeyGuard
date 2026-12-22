@@ -247,11 +247,23 @@ class MainActivity : AppCompatActivity() {
             if (prefs.aiEnabled && prefs.apiKey.isBlank()) add("Add an API key for the AI check, or turn it off.")
         }
 
-        val away = on && Places.isAway(prefs)
+        val away = Places.isAway(prefs)
+        val offWhileAway = !on && away && prefs.offWhileAway
         when {
-            away -> {
-                statusTitle.text = "Paused while you’re out"
-                statusDetail.text = "You’re away from your places. Watching starts again when you’re back."
+            offWhileAway -> {
+                statusTitle.text = "Off while you’re out"
+                statusDetail.text = "You’re away from your places, so monitoring is off and payment apps work. " +
+                    if (Places.canTurnBackOn(this)) "It turns back on by itself when you’re back."
+                    else "When you’re back, turn it on within ${Pause.PAUSE_MINUTES} minutes, or your contacts get a text."
+            }
+            on && away -> {
+                statusTitle.text = "Switching off while you’re out"
+                statusDetail.text = "You’re away from your places."
+            }
+            !on && prefs.isPaused && prefs.pauseReason == Pause.REASON_BACK -> {
+                statusTitle.text = "Welcome back"
+                statusDetail.text = "You’re at ${prefs.pausePlace}. Turn monitoring back on by " +
+                    "${Pause.time(prefs.pauseDeadline)}, or your contacts get a text."
             }
             !on && prefs.isPaused -> {
                 statusTitle.text = "Paused for a payment"
@@ -273,7 +285,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         setLamp(on && !away)
-        btnTurnOn.isVisible = !on
+        btnTurnOn.isVisible = !on && !offWhileAway
         btnTurnOn.text = if (prefs.isPaused) "Turn monitoring back on" else "Turn on monitoring"
         btnAccessibility.isVisible = on
         btnPause.isVisible = on
@@ -281,6 +293,16 @@ class MainActivity : AppCompatActivity() {
         val where = Places.describe(this, prefs)
         placesStatus.text = where
         placesStatus.isVisible = where != null
+        val auto = Places.canTurnBackOn(this)
+        findViewById<View>(R.id.placesAuto).isVisible = prefs.placesOnly
+        findViewById<TextView>(R.id.placesAutoText).text = if (auto) {
+            "Monitoring switches off when you leave and back on by itself when you’re back."
+        } else {
+            "Monitoring switches off when you leave. To have it turn back on by itself when you’re back, " +
+                "connect the phone to your computer once (USB debugging on) and run this. Until then, you turn it back on."
+        }
+        findViewById<View>(R.id.placesAutoCommand).isVisible = !auto
+        findViewById<View>(R.id.btnCopyGrant).isVisible = !auto
 
         val pm = getSystemService(PowerManager::class.java)
         btnBattery.isVisible = !pm.isIgnoringBatteryOptimizations(packageName)
@@ -572,9 +594,16 @@ class MainActivity : AppCompatActivity() {
                 withLocation(background = true) { Places.register(this) }
             }
             Places.register(this)
+            Places.sync(this)
             refreshStatus()
         }
         lockedViews += only
+        findViewById<TextView>(R.id.placesAutoCommand).text = Places.GRANT_COMMAND
+        findViewById<MaterialButton>(R.id.btnCopyGrant).setOnClickListener {
+            val cm = getSystemService(android.content.ClipboardManager::class.java)
+            cm.setPrimaryClip(android.content.ClipData.newPlainText("Command", Places.GRANT_COMMAND))
+            snack("Copied. Run it on your computer with the phone connected.")
+        }
         findViewById<MaterialButton>(R.id.btnAddPlace).setOnClickListener { withLocation(background = false) { showAddPlace() } }
         renderPlaces()
     }

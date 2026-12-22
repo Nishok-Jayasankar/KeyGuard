@@ -133,8 +133,18 @@ class Prefs(context: Context) {
 
     val isPaused: Boolean get() = pauseDeadline != 0L
 
+    /** Why monitoring is waiting to be turned back on: [Pause.REASON_PAYMENT] or [Pause.REASON_BACK]. */
+    var pauseReason: String
+        get() = sp.getString("pause_reason", Pause.REASON_PAYMENT) ?: Pause.REASON_PAYMENT
+        set(v) = sp.edit().putString("pause_reason", v).apply()
+
+    /** For [Pause.REASON_BACK]: the place the owner got back to. */
+    var pausePlace: String
+        get() = sp.getString("pause_place", "") ?: ""
+        set(v) = sp.edit().putString("pause_place", v).apply()
+
     fun clearPause() {
-        sp.edit().remove("pause_started_at").remove("pause_deadline").apply()
+        sp.edit().remove("pause_reason").remove("pause_place").remove("pause_started_at").remove("pause_deadline").apply()
     }
 
     /** Text contacts every time monitoring is paused for a payment, not only when it isn't turned back on. */
@@ -167,6 +177,11 @@ class Prefs(context: Context) {
     var placesKnown: Boolean
         get() = sp.getBoolean("places_known", false)
         set(v) = sp.edit().putBoolean("places_known", v).apply()
+
+    /** Monitoring was switched off because the phone left every place; it goes back on when the phone is back. */
+    var offWhileAway: Boolean
+        get() = sp.getBoolean("off_while_away", false)
+        set(v) = sp.edit().putBoolean("off_while_away", v).apply()
 
     /** Whether the log last said monitoring was on, so restarts by Android don't fill the log. */
     var loggedMonitoringOn: Boolean

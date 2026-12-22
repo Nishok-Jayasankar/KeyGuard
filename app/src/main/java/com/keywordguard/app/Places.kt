@@ -7,9 +7,13 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
 import android.util.Log
 import com.google.android.gms.location.Geofence
 import com.google.android.gms.location.GeofenceStatusCodes
@@ -68,8 +72,90 @@ object Places {
     var onChanged: (() -> Unit)? = null
 
     /** True only when the owner chose "only watch at my places" and the phone is confirmed outside all of them. */
-    fun isAway(prefs: Prefs): Boolean =
-        prefs.placesOnly && prefs.places().isNotEmpty() && prefs.placesKnown && prefs.insidePlaces.isEmpty()
+    fun isAway(prefs: Prefs): Boolean {
+        val ids = prefs.places().map { it.id }.toSet()
+        return prefs.placesOnly && ids.isNotEmpty() && prefs.placesKnown && (prefs.insidePlaces intersect ids).isEmpty()
+    }
+
+    /**
+     * Whether Keyword Guard may switch its own monitoring back on. Android only allows that with a permission
+     * granted once over USB: adb shell pm grant com.keywordguard.app android.permission.WRITE_SECURE_SETTINGS
+     */
+    fun canTurnBackOn(context: Context) =
+        context.checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) == PackageManager.PERMISSION_GRANTED
+
+    const val GRANT_COMMAND = "adb shell pm grant com.keywordguard.app android.permission.WRITE_SECURE_SETTINGS"
+
+    private val main = Handler(Looper.getMainLooper())
+
+    /**
+     * Switches monitoring off when the phone has left every place, and back on when it's back
+     * (or when it can no longer tell where it is). [done] runs once any switching has been tried.
+     */
+    fun sync(context: Context, done: () -> Unit = {}) {
+        val app = context.applicationContext
+        val prefs = Prefs(app)
+        val service = KeywordMonitorService.instance
+        if (isAway(prefs)) {
+            if (prefs.isPaused) {
+                // Off for a payment or waiting to be turned back on: now it's simply off while away.
+                Pause.cancel(app, prefs)
+                prefs.offWhileAway = true
+            }
+            if (service != null) {
+                prefs.offWhileAway = true          // set first, so the service doesn't send a tamper alert
+                service.disableSelf()
+            }
+            finish(app, prefs, done)
+        } else if (prefs.offWhileAway && service == null) {
+            if (canTurnBackOn(app)) turnBackOn(app, prefs, attempt = 1, done = done)
+            else {
+                askToTurnBackOn(app, prefs)
+                finish(app, prefs, done)
+            }
+        } else {
+            if (service != null) prefs.offWhileAway = false
+            finish(app, prefs, done)
+        }
+    }
+
+    private fun finish(app: Context, prefs: Prefs, done: () -> Unit) {
+        updateNotification(app, prefs)
+        onChanged?.invoke()
+        done()
+    }
+
+    /** Adds Keyword Guard back to the enabled accessibility services. Tries twice, then asks the owner. */
+    private fun turnBackOn(app: Context, prefs: Prefs, attempt: Int, done: () -> Unit) {
+        try {
+            val me = ComponentName(app, KeywordMonitorService::class.java)
+            val cr = app.contentResolver
+            val others = Settings.Secure.getString(cr, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
+                .split(':').filter { it.isNotBlank() && ComponentName.unflattenFromString(it) != me }
+            if (attempt > 1) {
+                // Nudge Android: write the list without us first, then with us.
+                Settings.Secure.putString(cr, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, others.joinToString(":"))
+            }
+            Settings.Secure.putString(cr, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, (others + me.flattenToString()).joinToString(":"))
+            Settings.Secure.putInt(cr, Settings.Secure.ACCESSIBILITY_ENABLED, 1)
+        } catch (e: SecurityException) {
+            Log.w(TAG, "Not allowed to turn monitoring back on", e)
+        }
+        main.postDelayed({
+            when {
+                KeywordMonitorService.instance != null || !prefs.offWhileAway -> finish(app, prefs, done)
+                attempt < 2 && canTurnBackOn(app) -> turnBackOn(app, prefs, attempt + 1, done)
+                else -> { askToTurnBackOn(app, prefs); finish(app, prefs, done) }
+            }
+        }, 4000)
+    }
+
+    /** Without the permission: remind the owner, and tell contacts if it stays off. */
+    private fun askToTurnBackOn(app: Context, prefs: Prefs) {
+        if (prefs.isPaused) return
+        val here = prefs.places().filter { it.id in prefs.insidePlaces }.joinToString(", ") { it.name }
+        Pause.start(app, prefs, Pause.REASON_BACK, here.ifBlank { "your places" })
+    }
 
     fun hasForegroundPermission(context: Context) =
         context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
@@ -87,7 +173,7 @@ object Places {
             places.isEmpty() -> "Add a place, or Keyword Guard keeps watching everywhere."
             !hasPermission(context) -> "Location isn’t set to Allow all the time, so Keyword Guard watches everywhere."
             !prefs.placesKnown -> "Finding where you are. Watching until then."
-            prefs.insidePlaces.isEmpty() -> "Paused: you’re away from your places."
+            isAway(prefs) -> "Off: you’re away from your places."
             else -> "Watching at " + places.filter { it.id in prefs.insidePlaces }.joinToString(", ") { it.name } + "."
         }
     }
@@ -101,12 +187,13 @@ object Places {
         val app = context.applicationContext
         val prefs = Prefs(app)
         val client = LocationServices.getGeofencingClient(app)
-        prefs.placesKnown = false
-        prefs.insidePlaces = emptySet()
-        updateNotification(app, prefs)
         client.removeGeofences(pendingIntent(app))
         val places = prefs.places()
-        if (!prefs.placesOnly || places.isEmpty() || !hasPermission(app)) return
+        if (!prefs.placesOnly || places.isEmpty() || !hasPermission(app)) {
+            forget(app, prefs)
+            return
+        }
+        // The last known state stays until Android reports again (right away, for each place).
 
         val fences = places.map {
             Geofence.Builder()
@@ -125,16 +212,23 @@ object Places {
             .build()
         try {
             client.addGeofences(request, pendingIntent(app))
-                .addOnFailureListener { Log.w(TAG, "Couldn't add geofences", it) }
+                .addOnFailureListener { Log.w(TAG, "Couldn't add geofences", it); forget(app, prefs) }
         } catch (e: SecurityException) {
             Log.w(TAG, "No location permission for geofences", e)
+            forget(app, prefs)
         }
     }
 
+    /** Can't tell where the phone is any more: count it as "not away", which turns monitoring back on. */
+    private fun forget(app: Context, prefs: Prefs) {
+        prefs.placesKnown = false
+        prefs.insidePlaces = emptySet()
+        sync(app)
+    }
+
     /** Applies a report from Android: which places the phone just entered or left. */
-    fun onEvent(context: Context, event: GeofencingEvent) {
+    fun onEvent(context: Context, event: GeofencingEvent, done: () -> Unit = {}) {
         val prefs = Prefs(context)
-        val wasAway = isAway(prefs)
         if (event.hasError()) {
             Log.w(TAG, "Geofence error ${GeofenceStatusCodes.getStatusCodeString(event.errorCode)}")
             // Usually location was switched off. Can't tell where we are, so keep watching.
@@ -150,8 +244,7 @@ object Places {
             } intersect known
             prefs.placesKnown = true
         }
-        if (wasAway != isAway(prefs)) updateNotification(context, prefs)
-        onChanged?.invoke()
+        sync(context, done)
     }
 
     /** A quiet notification while monitoring is paused for being away, so it's never paused without you knowing. */
@@ -173,8 +266,11 @@ object Places {
         )
         val n = android.app.Notification.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_shield_off)
-            .setContentTitle("Paused while you’re out")
-            .setContentText("Keyword Guard starts watching again when you’re back at one of your places.")
+            .setContentTitle("Monitoring is off while you’re out")
+            .setContentText(
+                if (canTurnBackOn(context)) "It turns back on by itself when you’re back at one of your places."
+                else "Turn it back on when you’re back at one of your places, or your contacts get a text."
+            )
             .setContentIntent(open)
             .setOngoing(true)
             .build()
@@ -194,7 +290,11 @@ object Places {
 class PlacesReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
-            Places.ACTION_GEOFENCE -> GeofencingEvent.fromIntent(intent)?.let { Places.onEvent(context, it) }
+            Places.ACTION_GEOFENCE -> GeofencingEvent.fromIntent(intent)?.let { event ->
+                // Turning monitoring back on takes a few seconds; keep the app awake until then.
+                val pending = goAsync()
+                Places.onEvent(context, event) { pending.finish() }
+            }
             Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED -> Places.register(context)
         }
     }

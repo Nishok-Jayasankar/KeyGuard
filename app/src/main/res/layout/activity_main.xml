@@ -329,7 +329,7 @@
         <TextView style="@style/KG.SectionTitle" android:text="Places" />
         <TextView
             style="@style/KG.SectionHelp"
-            android:text="Watch only at places you choose, like home. Away from all of them, monitoring pauses on its own. If your phone can’t tell where you are, it keeps watching." />
+            android:text="Watch only at places you choose, like home. Away from all of them, monitoring switches off, so payment apps work. If your phone can’t tell where you are, it keeps watching." />
 
         <LinearLayout style="@style/KG.Panel">
 
@@ -345,6 +345,40 @@
                 android:layout_marginBottom="4dp"
                 android:textAppearance="@style/KG.Text.Help"
                 android:visibility="gone" />
+
+            <LinearLayout
+                android:id="@+id/placesAuto"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="8dp"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/placesAutoText"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:textAppearance="@style/KG.Text.Help" />
+
+                <TextView
+                    android:id="@+id/placesAutoCommand"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:background="?attr/colorSurfaceContainerHigh"
+                    android:fontFamily="monospace"
+                    android:padding="10dp"
+                    android:textIsSelectable="true"
+                    android:textSize="12sp" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnCopyGrant"
+                    style="@style/Widget.Material3.Button.TextButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Copy command" />
+            </LinearLayout>
 
             <View style="@style/KG.Divider" />
 

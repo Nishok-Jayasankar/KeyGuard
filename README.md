@@ -82,8 +82,17 @@ The PIN is stored only as a salted hash on the phone. The PIN protects the app's
 Under **Places**, tap **Add a place** while you're there. It fills in where you are now; you can also paste a spot from Google Maps (long-press it, copy the numbers). Pick how big it is (100 to 1000 m; 200 m or more works best). Then turn on **Only watch at my places**.
 
 - **At one of your places:** Keyword Guard watches as usual. The header says "Watching at Home".
-- **Away from all of them:** it stops checking what you type. The header says **Paused while you're out**, and a quiet notification stays up until you're back.
-- **Can't tell where you are** (location switched off, permission removed, phone just restarted): it keeps watching. Only a confirmed "away from every place" pauses it.
+- **Away from all of them:** monitoring switches fully off, so GPay and other payment apps work. The header says **Off while you're out**, and a quiet notification stays up. Your contacts don't get the "monitoring turned off" text for this.
+- **Back at a place:** monitoring switches back on by itself within a few seconds of the phone noticing (see the one-time setup below). Without that setup, you get a **You're back at Home** notification: turn monitoring on within 10 minutes, or your contacts get *"Keyword Guard: [name] got back to Home at 6:10 PM but hasn't turned monitoring back on."*
+- **Can't tell where you are** (location switched off, permission removed): it counts as being at a place, so monitoring comes back on. Only a confirmed "away from every place" switches it off.
+
+**One-time setup so monitoring turns back on by itself.** Android only lets an app switch its own accessibility access back on with a permission you grant over USB. With USB debugging on and the phone connected (the same as for installing), run:
+
+```bash
+adb shell pm grant com.keywordguard.app android.permission.WRITE_SECURE_SETTINGS
+```
+
+The Places section shows this command with a **Copy command** button until it's done. The grant survives restarts and app updates; redo it only after uninstalling and reinstalling. Switching monitoring off yourself at one of your places still texts your contacts, as before.
 
 Setup on the OnePlus 12R: allow location, then choose **Allow all the time** on the page Android opens. Keep battery use **Unrestricted**. Arriving and leaving are usually noticed within 1 to 5 minutes, using the phone's own geofencing (very little battery). Your location stays on the phone.
 
@@ -151,7 +160,7 @@ The off-text goes out by SMS first, because Android hands it to the phone's mess
 - `AiChecker.kt`: the Claude check (official Anthropic Java SDK).
 - `AlertSender.kt`: Telegram Bot API and SMS.
 - `SmsSplitter.kt`: splits long texts into SMS parts when Android won't do it for the app (unit-tested).
-- `Places.kt`: places, geofences, and pausing while you're away from all of them.
+- `Places.kt`: places, geofences, and switching monitoring off while you're away from all of them and back on when you return.
 - `Pause.kt`: pause for payment, the 10-minute limit and its reminder notification.
 - `AdminReceiver.kt`, `res/xml/device_admin.xml`: uninstall protection, and the text sent when it's turned off.
 - `AlertTemplate.kt`: fills in the custom alert message (unit-tested).
