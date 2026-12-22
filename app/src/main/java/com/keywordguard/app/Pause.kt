@@ -7,7 +7,6 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.Settings
 import java.text.DateFormat
@@ -15,63 +14,28 @@ import java.util.Date
 
 /**
  * Pause for payment. GPay and other UPI apps refuse to work while an accessibility service is on,
- * so monitoring switches itself off for a few minutes. Turning it back on is up to the owner
+ * so monitoring switches itself off for up to 10 minutes. Turning it back on is up to the owner
  * (Android doesn't let an app do that itself). If it isn't back on in time, contacts get a text.
  */
 object Pause {
 
-    const val PAUSE_MS = 5 * 60_000L
+    const val PAUSE_MS = 10 * 60_000L
+    const val PAUSE_MINUTES = 10
     private const val CHANNEL = "pause"
     private const val NOTIFICATION_ID = 7
 
-    /** Well-known UPI, wallet and bank apps, listed first when picking payment apps. */
-    val KNOWN_PAYMENT_APPS = setOf(
-        "com.google.android.apps.nbu.paisa.user",   // Google Pay (India)
-        "com.phonepe.app",
-        "net.one97.paytm",
-        "in.org.npci.upiapp",                       // BHIM
-        "in.amazon.mShop.android.shopping",
-        "com.dreamplug.androidapp",                 // CRED
-        "com.mobikwik_new",
-        "com.sbi.lotusintouch",                     // YONO SBI
-        "com.sbi.SBIFreedomPlus",                   // YONO Lite
-        "com.snapwork.hdfc",
-        "com.csam.icici.bank.imobile",
-        "com.axis.mobile",
-        "com.msf.kbank.mobile",                     // Kotak
-        "com.bankofbaroda.mconnect",
-        "com.infrasoft.uboi",                       // Union Bank
-        "com.fss.pnbpsp",                           // PNB
-    )
-    private val PAYMENT_WORDS = Regex("pay|bank|upi|wallet|money", RegexOption.IGNORE_CASE)
-
-    fun looksLikePayment(pkg: String, label: String) = pkg in KNOWN_PAYMENT_APPS || PAYMENT_WORDS.containsMatchIn(label)
-
-    fun appLabel(context: Context, pkg: String): String = try {
-        val pm = context.packageManager
-        val info = if (Build.VERSION.SDK_INT >= 33) {
-            pm.getApplicationInfo(pkg, PackageManager.ApplicationInfoFlags.of(0))
-        } else {
-            @Suppress("DEPRECATION") pm.getApplicationInfo(pkg, 0)
-        }
-        pm.getApplicationLabel(info).toString()
-    } catch (e: Exception) {
-        pkg
-    }
-
     /**
-     * Starts a pause for [pkg]: records it, sets the time limit and shows the reminder.
+     * Starts a pause: records it, sets the time limit and shows the reminder.
      * The caller then switches the service off. Returns the time monitoring should be back on by.
      */
-    fun start(context: Context, prefs: Prefs, pkg: String): Long {
+    fun start(context: Context, prefs: Prefs): Long {
         val now = System.currentTimeMillis()
         val deadline = now + PAUSE_MS
-        prefs.pauseApp = pkg
         prefs.pauseStartedAt = now
         prefs.pauseDeadline = deadline
 
         val alarm = context.getSystemService(AlarmManager::class.java)
-        // Exact, so contacts hear at 5 minutes, not 9. Without exact alarms Android may run it minutes late.
+        // Exact, so contacts hear at 10 minutes, not 15. Without exact alarms Android may run it minutes late.
         if (Build.VERSION.SDK_INT < 31 || alarm.canScheduleExactAlarms()) {
             alarm.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, deadline, timeoutIntent(context))
         } else {
@@ -79,7 +43,7 @@ object Pause {
         }
         notify(
             context,
-            "Paused for ${appLabel(context, pkg)}",
+            "Paused for a payment",
             "Turn monitoring back on by ${time(deadline)}, or your contacts get a text. Tap to turn it on.",
             ongoing = true,
         )
@@ -89,7 +53,7 @@ object Pause {
     /** Monitoring is back on: log how long the pause lasted and tidy up. */
     fun end(context: Context, prefs: Prefs) {
         val minutes = ((System.currentTimeMillis() - prefs.pauseStartedAt) / 60_000L).coerceAtLeast(1)
-        prefs.addLog("Paused for ${appLabel(context, prefs.pauseApp)} for $minutes min")
+        prefs.addLog("Paused for a payment for $minutes min")
         prefs.clearPause()
         context.getSystemService(AlarmManager::class.java).cancel(timeoutIntent(context))
         context.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
@@ -142,11 +106,10 @@ class PauseTimeoutReceiver : BroadcastReceiver() {
             Pause.end(context, prefs)
             return
         }
-        val app = Pause.appLabel(context, prefs.pauseApp)
         val started = Pause.time(prefs.pauseStartedAt)
         prefs.clearPause()
         val name = prefs.ownerName.ifBlank { "Your contact" }
-        val msg = "⚠️ Keyword Guard: $name paused monitoring for a payment in $app at $started " +
+        val msg = "⚠️ Keyword Guard: $name paused monitoring for a payment at $started " +
             "and hasn’t turned it back on."
         Pause.notify(
             context,
@@ -158,7 +121,7 @@ class PauseTimeoutReceiver : BroadcastReceiver() {
         Thread {
             try {
                 val result = AlertSender.sendAll(context.applicationContext, prefs, msg)
-                prefs.addLog("Paused for $app at $started and not turned back on in 5 min. Alert ${result.summary()}")
+                prefs.addLog("Paused for a payment at $started and not turned back on in ${Pause.PAUSE_MINUTES} min. Alert ${result.summary()}")
             } finally {
                 pending.finish()
             }

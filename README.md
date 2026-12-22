@@ -77,23 +77,31 @@ Under **Settings lock**, tap **Set a PIN** (4 to 8 digits). Once it's set:
 
 The PIN is stored only as a salted hash on the phone. The PIN protects the app's own settings. It can't stop someone from turning monitoring off in Android's settings, but doing that still alerts your contacts.
 
+## Places (only watch at home and other familiar places)
+
+Under **Places**, tap **Add a place** while you're there. It fills in where you are now; you can also paste a spot from Google Maps (long-press it, copy the numbers). Pick how big it is (100 to 1000 m; 200 m or more works best). Then turn on **Only watch at my places**.
+
+- **At one of your places:** Keyword Guard watches as usual. The header says "Watching at Home".
+- **Away from all of them:** it stops checking what you type. The header says **Paused while you're out**, and a quiet notification stays up until you're back.
+- **Can't tell where you are** (location switched off, permission removed, phone just restarted): it keeps watching. Only a confirmed "away from every place" pauses it.
+
+Setup on the OnePlus 12R: allow location, then choose **Allow all the time** on the page Android opens. Keep battery use **Unrestricted**. Arriving and leaving are usually noticed within 1 to 5 minutes, using the phone's own geofencing (very little battery). Your location stays on the phone.
+
+Turning **Only watch at my places** on, or removing a place, needs the PIN and texts your contacts (when change alerts are on). Adding a place doesn't, because it only makes Keyword Guard watch in more places.
+
 ## Pause for payment (GPay, PhonePe, bank apps)
 
-GPay and most UPI and bank apps refuse to pay while an app like Keyword Guard has accessibility access switched on. They check when they start, so turning monitoring off isn't enough; the payment app also has to be restarted.
+GPay and most UPI and bank apps refuse to pay while an app like Keyword Guard has accessibility access switched on.
 
-**Once:** under **Payment apps**, tap **Add payment app** and tick the apps that block you. Payment and bank apps are marked so they're easy to find, and there's a search box. Allow notifications when asked.
+1. Tap **Pause for payment** at the top. Monitoring switches off for up to 10 minutes. Allow notifications when asked.
+2. Open your payment app and pay. If it still says to turn accessibility off, close it from the recent apps screen (or force stop it once in its App info) and open it again.
+3. Tap the **Paused for a payment** notification (or **Turn monitoring back on** in Keyword Guard). It opens Accessibility settings; switch Keyword Guard back on.
 
-**Each payment:**
+Recent activity then shows "Paused for a payment for 2 min". Your contacts get no text.
 
-1. Tap **Pause for payment** at the top. If you picked more than one app, choose which.
-2. Monitoring switches off, and the app's App info page opens. Tap **Force stop** → **OK**, then **Open**, and pay.
-3. Tap the **Paused for GPay** notification (or **Turn monitoring back on** in Keyword Guard). It opens Accessibility settings; switch Keyword Guard back on.
+**The time limit:** if monitoring isn't back on within 10 minutes, your contacts get *"Keyword Guard: [name] paused monitoring for a payment at 2:30 PM and hasn't turned it back on."* Turn on **Text my contacts every time I pause** if you'd rather they always know. Turning that off needs the PIN.
 
-Recent activity then shows "Paused for GPay for 2 min". Your contacts get no text.
-
-**The time limit:** if monitoring isn't back on within 5 minutes, your contacts get *"Keyword Guard: [name] paused monitoring for a payment in GPay at 2:30 PM and hasn't turned it back on."* Turn on **Text my contacts every time I pause** if you'd rather they always know. Turning that off needs the PIN.
-
-Nothing is watched during a pause, in any app. Android doesn't let an app force-stop another app or switch its own monitoring back on, so those taps stay with you.
+Nothing is watched during a pause, in any app. Android doesn't let an app switch its own monitoring back on, so that tap stays with you.
 
 ## Uninstall protection
 
@@ -143,7 +151,8 @@ The off-text goes out by SMS first, because Android hands it to the phone's mess
 - `AiChecker.kt`: the Claude check (official Anthropic Java SDK).
 - `AlertSender.kt`: Telegram Bot API and SMS.
 - `SmsSplitter.kt`: splits long texts into SMS parts when Android won't do it for the app (unit-tested).
-- `Pause.kt`: pause for payment, the 5-minute limit and its reminder notification.
+- `Places.kt`: places, geofences, and pausing while you're away from all of them.
+- `Pause.kt`: pause for payment, the 10-minute limit and its reminder notification.
 - `AdminReceiver.kt`, `res/xml/device_admin.xml`: uninstall protection, and the text sent when it's turned off.
 - `AlertTemplate.kt`: fills in the custom alert message (unit-tested).
 - `PinHasher.kt`: PIN hashing and the wrong-try wait times (unit-tested).

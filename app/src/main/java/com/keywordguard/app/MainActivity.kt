@@ -69,7 +69,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnAccessibility: MaterialButton
     private lateinit var btnBattery: MaterialButton
     private lateinit var btnPause: MaterialButton
-    private lateinit var paymentList: LinearLayout
 
     private lateinit var keywordChips: ChipGroup
     private lateinit var keywordsEmpty: TextView
@@ -79,6 +78,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var contactList: LinearLayout
     private lateinit var phoneInputLayout: TextInputLayout
     private lateinit var phoneInput: TextInputEditText
+
+    private lateinit var placeList: LinearLayout
+    private lateinit var placesStatus: TextView
 
     private lateinit var cooldownLabel: TextView
     private lateinit var logList: LinearLayout
@@ -108,6 +110,20 @@ class MainActivity : AppCompatActivity() {
         if (!granted) snack("Without notifications, you won’t get the reminder to turn monitoring back on after a payment.")
     }
 
+    /** What to do once location permission comes back. */
+    private var afterLocation: (() -> Unit)? = null
+
+    private val askLocationPermission = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        if (Places.hasForegroundPermission(this)) afterLocation?.invoke()
+        else snack("Without location, Keyword Guard can’t tell when you’re at your places.")
+        afterLocation = null
+    }
+
+    private val askBackgroundLocation = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+        if (prefs.placesOnly) Places.register(this)
+        refreshStatus()
+    }
+
     private val askSmsPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (!granted) snack("Without SMS permission, alerts go to Telegram only.")
     }
@@ -130,7 +146,6 @@ class MainActivity : AppCompatActivity() {
         btnAccessibility = findViewById(R.id.btnAccessibility)
         btnBattery = findViewById(R.id.btnBattery)
         btnPause = findViewById(R.id.btnPause)
-        paymentList = findViewById(R.id.paymentList)
         keywordChips = findViewById(R.id.keywordChips)
         keywordsEmpty = findViewById(R.id.keywordsEmpty)
         keywordInputLayout = findViewById(R.id.keywordInputLayout)
@@ -138,6 +153,8 @@ class MainActivity : AppCompatActivity() {
         contactList = findViewById(R.id.contactList)
         phoneInputLayout = findViewById(R.id.phoneInputLayout)
         phoneInput = findViewById(R.id.phoneInput)
+        placeList = findViewById(R.id.placeList)
+        placesStatus = findViewById(R.id.placesStatus)
         cooldownLabel = findViewById(R.id.cooldownLabel)
         logList = findViewById(R.id.logList)
 
@@ -145,6 +162,7 @@ class MainActivity : AppCompatActivity() {
         bindHeader()
         bindKeywords()
         bindContacts()
+        bindPlaces()
         bindPayments()
         bindAiAndSettings()
         bindTests()
@@ -155,6 +173,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        Places.onChanged = { refreshStatus() }
         refreshStatus()
         renderLog()
         refreshAdmin()
@@ -168,6 +187,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
+        Places.onChanged = null
         pulse?.cancel()
         pulse = null
     }
@@ -213,7 +233,7 @@ class MainActivity : AppCompatActivity() {
         btnTurnOn.setOnClickListener(openAccessibility)
         btnAccessibility.setOnClickListener(openAccessibility)
         btnBattery.setOnClickListener { requestBatteryExemption() }
-        btnPause.setOnClickListener { askWhichPaymentApp() }
+        btnPause.setOnClickListener { pauseForPayment() }
     }
 
     private fun refreshStatus() {
@@ -227,10 +247,15 @@ class MainActivity : AppCompatActivity() {
             if (prefs.aiEnabled && prefs.apiKey.isBlank()) add("Add an API key for the AI check, or turn it off.")
         }
 
+        val away = on && Places.isAway(prefs)
         when {
+            away -> {
+                statusTitle.text = "Paused while you’re out"
+                statusDetail.text = "You’re away from your places. Watching starts again when you’re back."
+            }
             !on && prefs.isPaused -> {
                 statusTitle.text = "Paused for a payment"
-                statusDetail.text = "Paused for ${Pause.appLabel(this, prefs.pauseApp)}. Turn monitoring back on by " +
+                statusDetail.text = "Turn monitoring back on by " +
                     "${Pause.time(prefs.pauseDeadline)}, or your contacts get a text."
             }
             !on -> {
@@ -247,11 +272,15 @@ class MainActivity : AppCompatActivity() {
                     if (contactCount == 1) "1 person gets alerted." else "$contactCount people get alerted."
             }
         }
-        setLamp(on)
+        setLamp(on && !away)
         btnTurnOn.isVisible = !on
         btnTurnOn.text = if (prefs.isPaused) "Turn monitoring back on" else "Turn on monitoring"
         btnAccessibility.isVisible = on
         btnPause.isVisible = on
+
+        val where = Places.describe(this, prefs)
+        placesStatus.text = where
+        placesStatus.isVisible = where != null
 
         val pm = getSystemService(PowerManager::class.java)
         btnBattery.isVisible = !pm.isIgnoringBatteryOptimizations(packageName)
@@ -530,19 +559,157 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    // ---- payment apps and pause for payment ------------------------------------------------------
+    // ---- places ---------------------------------------------------------------------------------
 
-    private data class AppEntry(val pkg: String, val label: String, val suggested: Boolean)
-
-    private val iconCache = HashMap<String, android.graphics.drawable.Drawable?>()
-
-    private fun appIcon(pkg: String) = iconCache.getOrPut(pkg) {
-        runCatching { packageManager.getApplicationIcon(pkg) }.getOrNull()
+    private fun bindPlaces() {
+        val only = findViewById<MaterialSwitch>(R.id.placesOnly)
+        only.isChecked = prefs.placesOnly
+        only.setOnCheckedChangeListener { _, v ->
+            prefs.placesOnly = v
+            if (v) {
+                val names = prefs.places().joinToString(", ") { it.name }.ifBlank { "none added yet" }
+                notifyChange("set Keyword Guard to watch only at their places ($names) and pause everywhere else")
+                withLocation(background = true) { Places.register(this) }
+            }
+            Places.register(this)
+            refreshStatus()
+        }
+        lockedViews += only
+        findViewById<MaterialButton>(R.id.btnAddPlace).setOnClickListener { withLocation(background = false) { showAddPlace() } }
+        renderPlaces()
     }
 
+    /**
+     * Runs [then] once location is allowed. Geofences also need "Allow all the time" ([background]),
+     * which Android asks for on a page of its own after the first prompt.
+     */
+    private fun withLocation(background: Boolean, then: () -> Unit) {
+        if (!Places.hasForegroundPermission(this)) {
+            afterLocation = { withLocation(background, then) }
+            askLocationPermission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+            return
+        }
+        if (background && !Places.hasPermission(this) && android.os.Build.VERSION.SDK_INT >= 29) {
+            MaterialAlertDialogBuilder(this)
+                .setTitle("Allow location all the time")
+                .setMessage("To notice when you arrive or leave while the app is closed, choose “Allow all the time” on the next screen. Until then, Keyword Guard keeps watching everywhere.")
+                .setPositiveButton("Continue") { _, _ -> askBackgroundLocation.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION) }
+                .setNegativeButton("Not now", null)
+                .show()
+            return
+        }
+        then()
+    }
+
+    private fun renderPlaces() {
+        placeList.removeAllViews()
+        val places = prefs.places()
+        if (places.isEmpty()) {
+            placeList.addView(TextView(this).apply {
+                setTextAppearance(R.style.KG_Text_Help)
+                text = "No places yet."
+                updatePadding(top = dp(14), bottom = dp(10))
+            })
+            return
+        }
+        for (place in places) {
+            val row = layoutInflater.inflate(R.layout.item_app, placeList, false)
+            row.findViewById<ImageView>(R.id.appIcon).apply {
+                setImageResource(R.drawable.ic_place)
+                imageTintList = ContextCompat.getColorStateList(this@MainActivity, R.color.lamp)
+                updatePadding(left = dp(6), top = dp(6), right = dp(6), bottom = dp(6))
+            }
+            row.findViewById<TextView>(R.id.appName).text = place.name
+            row.findViewById<TextView>(R.id.appDetail).apply {
+                text = "Within ${place.radius} m"
+                isVisible = true
+            }
+            row.findViewById<MaterialButton>(R.id.appRemove).apply {
+                isVisible = true
+                contentDescription = "Remove ${place.name}"
+                setOnClickListener { removePlace(place) }
+            }
+            placeList.addView(row)
+        }
+    }
+
+    private fun removePlace(place: Place) {
+        if (isLocked()) { askToUnlock(); return }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Remove ${place.name}?")
+            .setMessage(if (prefs.placesOnly) "Keyword Guard will stop watching there." else null)
+            .setPositiveButton("Remove") { _, _ ->
+                if (prefs.placesOnly) notifyChange("removed the place “${place.name}” where Keyword Guard watches")
+                prefs.savePlaces(prefs.places().filterNot { it.id == place.id })
+                renderPlaces()
+                Places.register(this)
+                refreshStatus()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun showAddPlace() {
+        val view = layoutInflater.inflate(R.layout.dialog_place, null)
+        val name = view.findViewById<TextInputEditText>(R.id.placeName)
+        val whereLayout = view.findViewById<TextInputLayout>(R.id.placeWhereLayout)
+        val where = view.findViewById<TextInputEditText>(R.id.placeWhere)
+        val radius = view.findViewById<Slider>(R.id.placeRadius)
+        val radiusLabel = view.findViewById<TextView>(R.id.placeRadiusLabel)
+        val pasteHelp = "Or paste a spot from Google Maps: long-press it and copy the numbers."
+        if (prefs.places().isEmpty()) name.setText("Home")
+
+        radius.value = Places.DEFAULT_RADIUS.toFloat()
+        radius.setLabelFormatter { "${it.toInt()} m" }
+        val showRadius = { m: Int -> radiusLabel.text = "Counts as there within $m m" }
+        showRadius(Places.DEFAULT_RADIUS)
+        radius.addOnChangeListener { _, v, _ -> showRadius(v.toInt()) }
+
+        // Fill in where the phone is right now.
+        val token = com.google.android.gms.tasks.CancellationTokenSource()
+        com.google.android.gms.location.LocationServices.getFusedLocationProviderClient(this)
+            .getCurrentLocation(com.google.android.gms.location.Priority.PRIORITY_HIGH_ACCURACY, token.token)
+            .addOnSuccessListener { loc ->
+                if (loc == null) {
+                    whereLayout.helperText = "Couldn’t find where you are. Is location on? $pasteHelp"
+                } else if (where.text.isNullOrBlank()) {
+                    where.setText(String.format(java.util.Locale.US, "%.5f, %.5f", loc.latitude, loc.longitude))
+                    whereLayout.helperText = "Where you are now (accurate to about ${loc.accuracy.roundToInt()} m). $pasteHelp"
+                }
+            }
+            .addOnFailureListener { whereLayout.helperText = "Couldn’t find where you are. $pasteHelp" }
+
+        val dialog = MaterialAlertDialogBuilder(this)
+            .setTitle("Add a place")
+            .setView(view)
+            .setPositiveButton("Save", null)
+            .setNegativeButton("Cancel", null)
+            .setOnDismissListener { token.cancel() }
+            .show()
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val spot = Place.parseCoordinates(where.text.toString())
+            if (spot == null) {
+                whereLayout.error = "Use two numbers, like 12.9716, 77.5946"
+                return@setOnClickListener
+            }
+            val place = Place.new(name.text.toString(), spot.first, spot.second, radius.value.toInt())
+            prefs.savePlaces(prefs.places() + place)
+            dialog.dismiss()
+            renderPlaces()
+            if (prefs.placesOnly) {
+                Places.register(this)
+                snack("Added ${place.name}.")
+            } else {
+                snack("Added ${place.name}. Turn on Only watch at my places to use it.")
+            }
+            refreshStatus()
+        }
+    }
+
+    // ---- pause for payment ----------------------------------------------------------------------
+
     private fun bindPayments() {
-        renderPaymentApps()
-        findViewById<MaterialButton>(R.id.btnAddPaymentApp).setOnClickListener { showAppPicker() }
         val each = findViewById<MaterialSwitch>(R.id.pauseAlertEach)
         each.isChecked = prefs.pauseAlertEach
         each.setOnCheckedChangeListener { _, v ->
@@ -550,103 +717,6 @@ class MainActivity : AppCompatActivity() {
             prefs.pauseAlertEach = v
         }
         lockedViews += each
-    }
-
-    private fun bindAppRow(row: View, pkg: String, label: String, detail: String? = null) {
-        row.findViewById<ImageView>(R.id.appIcon).setImageDrawable(appIcon(pkg))
-        row.findViewById<TextView>(R.id.appName).text = label
-        row.findViewById<TextView>(R.id.appDetail).apply {
-            text = detail
-            isVisible = detail != null
-        }
-    }
-
-    private fun renderPaymentApps() {
-        paymentList.removeAllViews()
-        val apps = prefs.paymentApps()
-        if (apps.isEmpty()) {
-            paymentList.addView(TextView(this).apply {
-                setTextAppearance(R.style.KG_Text_Help)
-                text = "None yet."
-                updatePadding(top = dp(14), bottom = dp(10))
-            })
-            return
-        }
-        for (pkg in apps) {
-            val row = layoutInflater.inflate(R.layout.item_app, paymentList, false)
-            val installed = appIcon(pkg) != null
-            bindAppRow(row, pkg, Pause.appLabel(this, pkg), if (installed) null else "Not installed")
-            row.findViewById<MaterialButton>(R.id.appRemove).apply {
-                isVisible = true
-                contentDescription = "Remove ${Pause.appLabel(this@MainActivity, pkg)}"
-                setOnClickListener {
-                    prefs.paymentAppsText = prefs.paymentApps().filterNot { it == pkg }.joinToString("\n")
-                    renderPaymentApps()
-                }
-            }
-            paymentList.addView(row)
-        }
-    }
-
-    /** Apps with a launcher icon, payment-looking ones first. */
-    private fun launchableApps(): List<AppEntry> {
-        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        @Suppress("DEPRECATION")
-        return packageManager.queryIntentActivities(intent, 0)
-            .map { it.activityInfo.packageName to it.loadLabel(packageManager).toString() }
-            .filter { it.first != packageName }
-            .distinctBy { it.first }
-            .map { (pkg, label) -> AppEntry(pkg, label, Pause.looksLikePayment(pkg, label)) }
-            .sortedWith(compareBy<AppEntry>({ !it.suggested }, { it.label.lowercase() }))
-    }
-
-    private fun showAppPicker() {
-        val all = launchableApps()
-        val chosen = prefs.paymentApps().toMutableSet()
-        val view = layoutInflater.inflate(R.layout.dialog_apps, null)
-        val list = view.findViewById<android.widget.ListView>(R.id.appList)
-        var shown = all
-
-        val adapter = object : android.widget.BaseAdapter() {
-            override fun getCount() = shown.size
-            override fun getItem(i: Int) = shown[i]
-            override fun getItemId(i: Int) = i.toLong()
-            override fun getView(i: Int, convert: View?, parent: android.view.ViewGroup): View {
-                val row = convert ?: layoutInflater.inflate(R.layout.item_app, parent, false)
-                val app = shown[i]
-                bindAppRow(row, app.pkg, app.label, if (app.suggested) "Payment or bank app" else null)
-                row.findViewById<com.google.android.material.checkbox.MaterialCheckBox>(R.id.appCheck).apply {
-                    isVisible = true
-                    isChecked = app.pkg in chosen
-                }
-                return row
-            }
-        }
-        list.adapter = adapter
-        list.setOnItemClickListener { _, _, i, _ ->
-            val pkg = shown[i].pkg
-            if (!chosen.remove(pkg)) chosen += pkg
-            adapter.notifyDataSetChanged()
-        }
-        view.findViewById<TextInputEditText>(R.id.appSearch).doAfterTextChanged { q ->
-            val query = q.toString().trim()
-            shown = if (query.isEmpty()) all else all.filter { it.label.contains(query, ignoreCase = true) }
-            adapter.notifyDataSetChanged()
-        }
-
-        MaterialAlertDialogBuilder(this)
-            .setTitle("Which apps block payments?")
-            .setView(view)
-            .setPositiveButton("Save") { _, _ ->
-                // Keep the order: apps already on the list first, then new ones as they appear in the picker.
-                val old = prefs.paymentApps().filter { it in chosen }
-                val added = all.map { it.pkg }.filter { it in chosen && it !in old }
-                prefs.paymentAppsText = (old + added).joinToString("\n")
-                renderPaymentApps()
-                if (added.isNotEmpty()) askForNotifications()
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
     }
 
     private fun askForNotifications() {
@@ -657,45 +727,19 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun askWhichPaymentApp() {
-        val apps = prefs.paymentApps()
-        when {
-            apps.isEmpty() -> {
-                snack("Pick your payment apps first.")
-                showAppPicker()
-            }
-            apps.size == 1 -> pauseFor(apps.first())
-            else -> {
-                val adapter = object : android.widget.ArrayAdapter<String>(this, 0, apps) {
-                    override fun getView(i: Int, convert: View?, parent: android.view.ViewGroup): View {
-                        val row = convert ?: layoutInflater.inflate(R.layout.item_app, parent, false)
-                        bindAppRow(row, apps[i], Pause.appLabel(context, apps[i]))
-                        row.updatePadding(left = dp(24), right = dp(24))
-                        return row
-                    }
-                }
-                MaterialAlertDialogBuilder(this)
-                    .setTitle("Pause for which app?")
-                    .setAdapter(adapter) { _, i -> pauseFor(apps[i]) }
-                    .setNegativeButton("Cancel", null)
-                    .show()
-            }
-        }
-    }
-
-    /** Switches monitoring off, then opens the app's App info page so the owner can tap Force stop and Open. */
-    private fun pauseFor(pkg: String) {
+    /** Switches monitoring off for up to 10 minutes so GPay and other UPI apps work. */
+    private fun pauseForPayment() {
         val service = KeywordMonitorService.instance
         if (service == null) {
             snack("Monitoring is already off.")
             refreshStatus()
             return
         }
-        Pause.start(this, prefs, pkg)
+        askForNotifications()
+        val deadline = Pause.start(this, prefs)
         service.disableSelf()
-        val label = Pause.appLabel(this, pkg)
-        Toast.makeText(this, "Paused. Tap Force stop, then Open, to use $label.", Toast.LENGTH_LONG).show()
-        startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", pkg, null)))
+        Toast.makeText(this, "Paused. Turn monitoring back on by ${Pause.time(deadline)}.", Toast.LENGTH_LONG).show()
+        refreshStatus()
     }
 
     // ---- AI check and alert settings ------------------------------------------------------------

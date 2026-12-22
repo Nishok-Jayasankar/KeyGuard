@@ -12,6 +12,12 @@
     <uses-permission
         android:name="android.permission.SCHEDULE_EXACT_ALARM"
         android:maxSdkVersion="32" />
+    <!-- "Only watch at my places": geofences around home and other familiar places. -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+    <!-- Sets the geofences up again after the phone restarts. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- Lets alerts show the app's real name ("Instagram") instead of its package id. -->
     <uses-permission
         android:name="android.permission.QUERY_ALL_PACKAGES"
@@ -67,5 +73,14 @@
         <receiver
             android:name=".PauseTimeoutReceiver"
             android:exported="false" />
+
+        <receiver
+            android:name=".PlacesReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

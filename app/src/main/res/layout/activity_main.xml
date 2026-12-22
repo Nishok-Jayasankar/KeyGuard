@@ -325,30 +325,60 @@
                 android:inputType="textPassword" />
         </com.google.android.material.textfield.TextInputLayout>
 
-        <!-- ============ Payment apps ============ -->
-        <TextView style="@style/KG.SectionTitle" android:text="Payment apps" />
+        <!-- ============ Places ============ -->
+        <TextView style="@style/KG.SectionTitle" android:text="Places" />
         <TextView
             style="@style/KG.SectionHelp"
-            android:text="GPay and most UPI and bank apps refuse to pay while monitoring is on. Add them here, then tap Pause for payment at the top when you need to pay." />
+            android:text="Watch only at places you choose, like home. Away from all of them, monitoring pauses on its own. If your phone can’t tell where you are, it keeps watching." />
 
         <LinearLayout style="@style/KG.Panel">
 
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/placesOnly"
+                style="@style/KG.SwitchRow"
+                android:text="Only watch at my places" />
+
+            <TextView
+                android:id="@+id/placesStatus"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="4dp"
+                android:textAppearance="@style/KG.Text.Help"
+                android:visibility="gone" />
+
+            <View style="@style/KG.Divider" />
+
             <LinearLayout
-                android:id="@+id/paymentList"
+                android:id="@+id/placeList"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical" />
 
             <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnAddPaymentApp"
+                android:id="@+id/btnAddPlace"
                 style="@style/Widget.Material3.Button.TonalButton.Icon"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
-                android:text="Add payment app"
+                android:text="Add a place"
                 app:icon="@drawable/ic_add" />
 
-            <View style="@style/KG.Divider" />
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:layout_marginBottom="12dp"
+                android:text="Needs location set to Allow all the time. Your location stays on this phone and is never sent to your contacts."
+                android:textAppearance="@style/KG.Text.Help" />
+        </LinearLayout>
+
+        <!-- ============ Pause for payment ============ -->
+        <TextView style="@style/KG.SectionTitle" android:text="Pause for payment" />
+        <TextView
+            style="@style/KG.SectionHelp"
+            android:text="GPay and most UPI and bank apps refuse to pay while monitoring is on. Tap Pause for payment at the top, pay, then turn monitoring back on." />
+
+        <LinearLayout style="@style/KG.Panel">
 
             <com.google.android.material.materialswitch.MaterialSwitch
                 android:id="@+id/pauseAlertEach"
@@ -360,7 +390,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="12dp"
-                android:text="Either way, they get a text if monitoring isn’t back on within 5 minutes."
+                android:text="Either way, they get a text if monitoring isn’t back on within 10 minutes."
                 android:textAppearance="@style/KG.Text.Help" />
         </LinearLayout>
 

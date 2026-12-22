@@ -1,9 +1,12 @@
 package com.keywordguard.app
 
 import android.accessibilityservice.AccessibilityService
+import android.content.BroadcastReceiver
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.location.LocationManager
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Handler
@@ -55,12 +58,25 @@ class KeywordMonitorService : AccessibilityService() {
         prefs.loggedMonitoringOn = true
         clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
         clipboard?.addPrimaryClipChangedListener(clipListener)
+        if (prefs.placesOnly) Places.register(this)
+        // Android drops geofences when location is switched off, so set them up again when it's back.
+        registerReceiver(locationSwitch, IntentFilter(LocationManager.PROVIDERS_CHANGED_ACTION))
     }
+
+    private val locationSwitch = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            val on = getSystemService(LocationManager::class.java).isLocationEnabled
+            if (prefs.placesOnly && on != locationWasOn) Places.register(this@KeywordMonitorService)
+            locationWasOn = on
+        }
+    }
+    private var locationWasOn = true
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
         val pkg = event.packageName?.toString() ?: return
         if (pkg == packageName) return          // never react to our own settings screen
         if (event.isPassword) return            // never look at password fields
+        if (Places.isAway(prefs)) return        // "only watch at my places", and away from all of them
 
         when (event.eventType) {
             AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED -> {
@@ -122,11 +138,11 @@ class KeywordMonitorService : AccessibilityService() {
         if (::prefs.isInitialized) {
             prefs.loggedMonitoringOn = false
             if (prefs.isPaused) {
-                // Turned off on purpose for a payment app. Pause.kt handles the reminder and the time limit.
+                // Turned off on purpose for a payment. Pause.kt handles the reminder and the time limit.
                 if (prefs.pauseAlertEach) {
                     val name = prefs.ownerName.ifBlank { "Your contact" }
-                    val msg = "⏸ Keyword Guard: $name paused monitoring for a payment in " +
-                        "${Pause.appLabel(this, prefs.pauseApp)} at ${now()}. It should be back on within 5 minutes."
+                    val msg = "⏸ Keyword Guard: $name paused monitoring for a payment at ${now()}. " +
+                        "It should be back on within ${Pause.PAUSE_MINUTES} minutes."
                     val t = Thread { runCatching { AlertSender.sendAll(this, prefs, msg) } }
                     t.start()
                     runCatching { t.join(4000) }
@@ -149,6 +165,7 @@ class KeywordMonitorService : AccessibilityService() {
     override fun onDestroy() {
         if (instance === this) instance = null
         clipboard?.removePrimaryClipChangedListener(clipListener)
+        runCatching { unregisterReceiver(locationSwitch) }
         main.removeCallbacksAndMessages(null)
         worker.shutdown()
         super.onDestroy()
@@ -202,6 +219,7 @@ class KeywordMonitorService : AccessibilityService() {
     private fun flush(key: String) {
         flushers.remove(key)
         val p = pending.remove(key) ?: return
+        if (Places.isAway(prefs)) return
         val m = currentMatcher()
         val hits = m.find(p.text)
         if (hits.isEmpty()) return

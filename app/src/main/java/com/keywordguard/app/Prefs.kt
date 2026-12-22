@@ -122,18 +122,6 @@ class Prefs(context: Context) {
 
     // ---- pause for payment ----
 
-    /** Package names of apps (GPay, PhonePe…) that refuse to work while monitoring is on. One per line. */
-    var paymentAppsText: String
-        get() = sp.getString("payment_apps", "") ?: ""
-        set(v) = sp.edit().putString("payment_apps", v).apply()
-
-    fun paymentApps(): List<String> = linesOf(paymentAppsText)
-
-    /** Package of the app the current pause is for. Blank when not paused. */
-    var pauseApp: String
-        get() = sp.getString("pause_app", "") ?: ""
-        set(v) = sp.edit().putString("pause_app", v).apply()
-
     var pauseStartedAt: Long
         get() = sp.getLong("pause_started_at", 0L)
         set(v) = sp.edit().putLong("pause_started_at", v).apply()
@@ -146,13 +134,39 @@ class Prefs(context: Context) {
     val isPaused: Boolean get() = pauseDeadline != 0L
 
     fun clearPause() {
-        sp.edit().remove("pause_app").remove("pause_started_at").remove("pause_deadline").apply()
+        sp.edit().remove("pause_started_at").remove("pause_deadline").apply()
     }
 
     /** Text contacts every time monitoring is paused for a payment, not only when it isn't turned back on. */
     var pauseAlertEach: Boolean
         get() = sp.getBoolean("pause_alert_each", false)
         set(v) = sp.edit().putBoolean("pause_alert_each", v).apply()
+
+    // ---- places ----
+
+    /** Watch only while at one of the places below; pause when away from all of them. */
+    var placesOnly: Boolean
+        get() = sp.getBoolean("places_only", false)
+        set(v) = sp.edit().putBoolean("places_only", v).apply()
+
+    /** One place per line, see [Place.toLine]. */
+    var placesText: String
+        get() = sp.getString("places", "") ?: ""
+        set(v) = sp.edit().putString("places", v).apply()
+
+    fun places(): List<Place> = linesOf(placesText).mapNotNull { Place.fromLine(it) }
+
+    fun savePlaces(list: List<Place>) { placesText = list.joinToString("\n") { it.toLine() } }
+
+    /** Ids of the places the phone is inside, as last reported by Android. */
+    var insidePlaces: Set<String>
+        get() = sp.getStringSet("inside_places", emptySet())?.toSet() ?: emptySet()
+        set(v) = sp.edit().putStringSet("inside_places", v.toSet()).apply()
+
+    /** Whether Android has said where the phone is since the geofences were last set up. */
+    var placesKnown: Boolean
+        get() = sp.getBoolean("places_known", false)
+        set(v) = sp.edit().putBoolean("places_known", v).apply()
 
     /** Whether the log last said monitoring was on, so restarts by Android don't fill the log. */
     var loggedMonitoringOn: Boolean

@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Add a place: name, where it is, and how big. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:paddingHorizontal="24dp"
+    android:paddingTop="8dp">
+
+    <com.google.android.material.textfield.TextInputLayout
+        android:id="@+id/placeNameLayout"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:hint="Name"
+        app:placeholderText="Home">
+
+        <com.google.android.material.textfield.TextInputEditText
+            android:id="@+id/placeName"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:inputType="textCapWords" />
+    </com.google.android.material.textfield.TextInputLayout>
+
+    <com.google.android.material.textfield.TextInputLayout
+        android:id="@+id/placeWhereLayout"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:hint="Where"
+        app:helperText="Finding where you are now… Or paste a spot from Google Maps: long-press it and copy the numbers."
+        app:placeholderText="12.9716, 77.5946">
+
+        <com.google.android.material.textfield.TextInputEditText
+            android:id="@+id/placeWhere"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:inputType="text|textNoSuggestions" />
+    </com.google.android.material.textfield.TextInputLayout>
+
+    <TextView
+        android:id="@+id/placeRadiusLabel"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        android:textAppearance="@style/KG.Text.RowTitle" />
+
+    <com.google.android.material.slider.Slider
+        android:id="@+id/placeRadius"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:stepSize="50"
+        android:valueFrom="100"
+        android:valueTo="1000" />
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Location can be off by 50 m or more, so 200 m or bigger works best."
+        android:textAppearance="@style/KG.Text.Help" />
+</LinearLayout>
