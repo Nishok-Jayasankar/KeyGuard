@@ -775,8 +775,8 @@ class MainActivity : AppCompatActivity() {
             if (!v) notifyChange("turned off texts about pauses longer than 30 minutes", always = true)
             prefs.longPauseAlert = v
         }
-        // Adding a payment app means more time unwatched, so it needs the PIN. Removing one doesn't.
-        lockedViews += listOf<View>(add, each, long)
+        // Adding payment apps is free; removing one needs the PIN and tells your contacts.
+        lockedViews += listOf<View>(each, long)
     }
 
     /** The line under the payment apps: what a pause will do with the permissions the phone has. */
@@ -787,7 +787,7 @@ class MainActivity : AppCompatActivity() {
         help.text = when {
             prefs.paymentApps().isEmpty() -> "Add the apps you pay or book tickets with."
             !usage -> "To keep monitoring off for as long as you’re in a payment app, Keyword Guard needs Usage access " +
-                "to see which app is open. Until then, pauses last 10 minutes."
+                "to see which app is open. Until then, pauses last ${Pause.JUST_PAUSE_MINUTES} minutes."
             !MonitorSwitch.canTurnOn(this) -> "Monitoring stays off while you’re in your payment apps. When you leave, " +
                 "you’re asked to turn it back on (or set up the one-time USB permission under Places to make it automatic)."
             else -> "Monitoring stays off while you’re in your payment apps and comes back on by itself when you leave."
@@ -821,14 +821,20 @@ class MainActivity : AppCompatActivity() {
             row.findViewById<MaterialButton>(R.id.appRemove).apply {
                 isVisible = true
                 contentDescription = "Remove ${Pause.appLabel(this@MainActivity, pkg)}"
-                setOnClickListener {
-                    prefs.paymentAppsText = prefs.paymentApps().filterNot { it == pkg }.joinToString("\n")
-                    renderPaymentApps()
-                }
+                setOnClickListener { removePaymentApps(listOf(pkg)) }
             }
             paymentList.addView(row)
         }
         refreshPaymentHelp()
+    }
+
+    private fun removePaymentApps(pkgs: List<String>) {
+        if (pkgs.isEmpty()) return
+        if (isLocked()) { askToUnlock(fromTap = true); return }
+        val names = pkgs.joinToString(", ") { Pause.appLabel(this, it) }
+        notifyChange("removed $names from the apps Keyword Guard pauses for")
+        prefs.paymentAppsText = prefs.paymentApps().filterNot { it in pkgs }.joinToString("\n")
+        renderPaymentApps()
     }
 
     /** Apps with a launcher icon, payment-looking ones first. */
@@ -844,9 +850,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showAppPicker() {
-        if (isLocked()) { askToUnlock(); return }
         val all = launchableApps()
-        val chosen = prefs.paymentApps().toMutableSet()
+        val saved = prefs.paymentApps()
+        val chosen = saved.toMutableSet()
         val view = layoutInflater.inflate(R.layout.dialog_apps, null)
         val list = view.findViewById<android.widget.ListView>(R.id.appList)
         var shown = all
@@ -869,7 +875,12 @@ class MainActivity : AppCompatActivity() {
         list.adapter = adapter
         list.setOnItemClickListener { _, _, i, _ ->
             val pkg = shown[i].pkg
-            if (!chosen.remove(pkg)) chosen += pkg
+            when {
+                pkg !in chosen -> chosen += pkg
+                // Unticking an app that's already on the list removes it, which needs the PIN.
+                pkg in saved && isLocked() -> askToUnlock(fromTap = true)
+                else -> chosen -= pkg
+            }
             adapter.notifyDataSetChanged()
         }
         view.findViewById<TextInputEditText>(R.id.appSearch).doAfterTextChanged { q ->
@@ -883,15 +894,13 @@ class MainActivity : AppCompatActivity() {
             .setView(view)
             .setPositiveButton("Save") { _, _ ->
                 // Keep the order: apps already on the list first, then new ones as they appear in the picker.
-                val old = prefs.paymentApps().filter { it in chosen }
-                val added = all.map { it.pkg }.filter { it in chosen && it !in old }
-                prefs.paymentAppsText = (old + added).joinToString("\n")
-                renderPaymentApps()
-                if (added.isNotEmpty()) {
-                    val names = added.joinToString(", ") { Pause.appLabel(this, it) }
-                    notifyChange("added $names to the apps Keyword Guard pauses for")
-                    askForNotifications()
-                }
+                val removed = saved.filter { it !in chosen }
+                val kept = saved.filter { it in chosen }
+                val added = all.map { it.pkg }.filter { it in chosen && it !in saved }
+                prefs.paymentAppsText = (kept + added + removed).joinToString("\n")
+                if (added.isNotEmpty()) askForNotifications()
+                // Removing still goes through the PIN check and tells contacts.
+                if (removed.isNotEmpty()) removePaymentApps(removed) else renderPaymentApps()
             }
             .setNegativeButton("Cancel", null)
             .show()
@@ -905,7 +914,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** Pause for payment: pick one of your payment apps, or just pause for 10 minutes. */
+    /** Pause for payment: pick one of your payment apps, or just pause for 5 minutes. */
     private fun pauseForPayment() {
         if (KeywordMonitorService.instance == null) {
             snack("Monitoring is already off.")
@@ -927,7 +936,7 @@ class MainActivity : AppCompatActivity() {
                     row.findViewById<ImageView>(R.id.appIcon).setImageResource(R.drawable.ic_pause)
                     row.findViewById<ImageView>(R.id.appIcon).imageTintList =
                         ContextCompat.getColorStateList(this@MainActivity, R.color.lamp)
-                    row.findViewById<TextView>(R.id.appName).text = "Just pause for 10 minutes"
+                    row.findViewById<TextView>(R.id.appName).text = "Just pause for ${Pause.JUST_PAUSE_MINUTES} minutes"
                     row.findViewById<TextView>(R.id.appDetail).isVisible = false
                 } else {
                     row.findViewById<ImageView>(R.id.appIcon).imageTintList = null
@@ -953,7 +962,7 @@ class MainActivity : AppCompatActivity() {
                 .setMessage("To keep monitoring off for as long as you’re in $label, Keyword Guard needs to see which app is open. " +
                     "Turn on Usage access for Keyword Guard, then tap Pause for payment again.")
                 .setPositiveButton("Open settings") { _, _ -> startActivity(PauseWatchService.usageAccessIntent()) }
-                .setNeutralButton("Pause 10 min") { _, _ -> timedPause(pkg) }
+                .setNeutralButton("Pause ${Pause.JUST_PAUSE_MINUTES} min") { _, _ -> timedPause(pkg) }
                 .setNegativeButton("Cancel", null)
                 .show()
             return
@@ -967,7 +976,7 @@ class MainActivity : AppCompatActivity() {
         refreshStatus()
     }
 
-    /** The original pause: monitoring off for up to 10 minutes. Opens [pkg] if one was picked. */
+    /** "Just pause": monitoring off for up to 5 minutes. Opens [pkg] if one was picked. */
     private fun timedPause(pkg: String?) {
         val service = KeywordMonitorService.instance
         if (service == null) {
@@ -976,7 +985,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
         askForNotifications()
-        val deadline = Pause.start(this, prefs)
+        val deadline = Pause.start(this, prefs, durationMs = Pause.JUST_PAUSE_MS)
         if (pkg != null) prefs.pauseApp = pkg
         service.disableSelf()
         Toast.makeText(this, "Paused. Turn monitoring back on by ${Pause.time(deadline)}.", Toast.LENGTH_LONG).show()

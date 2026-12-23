@@ -25,6 +25,9 @@ object Pause {
 
     const val PAUSE_MS = 10 * 60_000L
     const val PAUSE_MINUTES = 10
+    /** "Just pause for 5 minutes", without picking an app. */
+    const val JUST_PAUSE_MS = 5 * 60_000L
+    const val JUST_PAUSE_MINUTES = 5
     const val REASON_PAYMENT = "payment"
     const val REASON_BACK = "back"
     private const val CHANNEL = "pause"
@@ -109,9 +112,15 @@ object Pause {
      * Starts a pause: records it, sets the time limit and shows the reminder.
      * For a payment the caller then switches the service off. Returns the time monitoring should be back on by.
      */
-    fun start(context: Context, prefs: Prefs, reason: String = REASON_PAYMENT, place: String = ""): Long {
+    fun start(
+        context: Context,
+        prefs: Prefs,
+        reason: String = REASON_PAYMENT,
+        place: String = "",
+        durationMs: Long = PAUSE_MS,
+    ): Long {
         val now = System.currentTimeMillis()
-        val deadline = now + PAUSE_MS
+        val deadline = now + durationMs
         prefs.pauseStartedAt = now
         prefs.pauseDeadline = deadline
         prefs.pauseReason = reason

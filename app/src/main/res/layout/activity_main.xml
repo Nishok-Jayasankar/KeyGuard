@@ -460,7 +460,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="12dp"
-                android:text="Without picking an app, or if Keyword Guard can’t see which app is open, a pause lasts 10 minutes and then your contacts get a text."
+                android:text="Just pause lasts 5 minutes. If Keyword Guard can’t see which app is open, a pause lasts 10 minutes. Either way, your contacts get a text if monitoring isn’t back on in time."
                 android:textAppearance="@style/KG.Text.Help" />
         </LinearLayout>
 

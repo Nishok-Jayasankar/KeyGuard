@@ -102,7 +102,7 @@ Turning **Only watch at my places** on, or removing a place, needs the PIN and t
 
 GPay, IRCTC and most UPI and bank apps refuse to work while an app like Keyword Guard has accessibility access switched on.
 
-**Once:** under **Pause for payment**, tap **Add payment app** and tick the apps you pay or book tickets with (payment, bank and ticket apps are marked, and there's a search box). Adding apps needs the PIN and texts your contacts, since it means more unwatched time. Removing one doesn't. Then tap **Allow usage access** and switch it on for Keyword Guard. That's how it sees which app is open while monitoring is off.
+**Once:** under **Pause for payment**, tap **Add payment app** and tick the apps you pay or book tickets with (payment, bank and ticket apps are marked, and there's a search box). Adding apps is free. Removing one needs the PIN and texts your contacts (when change alerts are on). Then tap **Allow usage access** and switch it on for Keyword Guard. That's how it sees which app is open while monitoring is off.
 
 **Each time:** tap **Pause for payment** at the top and pick the app. Monitoring switches off and the app opens.
 
@@ -110,7 +110,7 @@ GPay, IRCTC and most UPI and bank apps refuse to work while an app like Keyword 
 - **Once you've been somewhere else for 15 seconds** (home screen, Chrome, YouTube…), monitoring switches back on by itself (with the USB permission from **Places**). Without it, you're asked to turn it on within 10 minutes, or your contacts get a text.
 - Recent activity then shows "Paused for IRCTC for 23 min".
 
-**The 10-minute limit** applies only to **Just pause for 10 minutes** (in the same list), or if Keyword Guard can't see which app is open (Usage access switched off). Then, if monitoring isn't back on within 10 minutes, your contacts get *"Keyword Guard: [name] paused monitoring for a payment in IRCTC at 2:30 PM and hasn't turned it back on."*
+**Time limits** apply only to **Just pause for 5 minutes** (in the same list, 5 minutes), or if Keyword Guard can't see which app is open (Usage access switched off, 10 minutes). Then, if monitoring isn't back on in time, your contacts get *"Keyword Guard: [name] paused monitoring for a payment in IRCTC at 2:30 PM and hasn't turned it back on."*
 
 **Texts to contacts:** turn on **Text my contacts every time I pause** if you'd rather they always know, and **Text my contacts if a pause lasts over 30 minutes** for long bookings. Turning either off needs the PIN.
 
