@@ -145,8 +145,9 @@ class KeywordMonitorService : AccessibilityService() {
                 // Turned off on purpose for a payment. Pause.kt handles the reminder and the time limit.
                 if (prefs.pauseAlertEach) {
                     val name = prefs.ownerName.ifBlank { "Your contact" }
-                    val msg = "⏸ Keyword Guard: $name paused monitoring for a payment at ${now()}. " +
-                        "It should be back on within ${Pause.PAUSE_MINUTES} minutes."
+                    val msg = "⏸ Keyword Guard: $name paused monitoring for ${Pause.what(this, prefs)} at ${now()}. " +
+                        if (prefs.pauseWatching) "It comes back on when they leave the app."
+                        else "It should be back on within ${Pause.PAUSE_MINUTES} minutes."
                     val t = Thread { runCatching { AlertSender.sendAll(this, prefs, msg) } }
                     t.start()
                     runCatching { t.join(4000) }

@@ -7,13 +7,9 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
-import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
-import android.os.Handler
-import android.os.Looper
-import android.provider.Settings
 import android.util.Log
 import com.google.android.gms.location.Geofence
 import com.google.android.gms.location.GeofenceStatusCodes
@@ -77,16 +73,9 @@ object Places {
         return prefs.placesOnly && ids.isNotEmpty() && prefs.placesKnown && (prefs.insidePlaces intersect ids).isEmpty()
     }
 
-    /**
-     * Whether Keyword Guard may switch its own monitoring back on. Android only allows that with a permission
-     * granted once over USB: adb shell pm grant com.keywordguard.app android.permission.WRITE_SECURE_SETTINGS
-     */
-    fun canTurnBackOn(context: Context) =
-        context.checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) == PackageManager.PERMISSION_GRANTED
+    fun canTurnBackOn(context: Context) = MonitorSwitch.canTurnOn(context)
 
-    const val GRANT_COMMAND = "adb shell pm grant com.keywordguard.app android.permission.WRITE_SECURE_SETTINGS"
-
-    private val main = Handler(Looper.getMainLooper())
+    const val GRANT_COMMAND = MonitorSwitch.GRANT_COMMAND
 
     /**
      * Switches monitoring off when the phone has left every place, and back on when it's back
@@ -108,11 +97,7 @@ object Places {
             }
             finish(app, prefs, done)
         } else if (prefs.offWhileAway && service == null) {
-            if (canTurnBackOn(app)) turnBackOn(app, prefs, attempt = 1, done = done)
-            else {
-                askToTurnBackOn(app, prefs)
-                finish(app, prefs, done)
-            }
+            turnBackOn(app, prefs, done)
         } else {
             if (service != null) prefs.offWhileAway = false
             finish(app, prefs, done)
@@ -125,29 +110,13 @@ object Places {
         done()
     }
 
-    /** Adds Keyword Guard back to the enabled accessibility services. Tries twice, then asks the owner. */
-    private fun turnBackOn(app: Context, prefs: Prefs, attempt: Int, done: () -> Unit) {
-        try {
-            val me = ComponentName(app, KeywordMonitorService::class.java)
-            val cr = app.contentResolver
-            val others = Settings.Secure.getString(cr, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
-                .split(':').filter { it.isNotBlank() && ComponentName.unflattenFromString(it) != me }
-            if (attempt > 1) {
-                // Nudge Android: write the list without us first, then with us.
-                Settings.Secure.putString(cr, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, others.joinToString(":"))
-            }
-            Settings.Secure.putString(cr, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, (others + me.flattenToString()).joinToString(":"))
-            Settings.Secure.putInt(cr, Settings.Secure.ACCESSIBILITY_ENABLED, 1)
-        } catch (e: SecurityException) {
-            Log.w(TAG, "Not allowed to turn monitoring back on", e)
-        }
-        main.postDelayed({
-            when {
-                KeywordMonitorService.instance != null || !prefs.offWhileAway -> finish(app, prefs, done)
-                attempt < 2 && canTurnBackOn(app) -> turnBackOn(app, prefs, attempt + 1, done)
-                else -> { askToTurnBackOn(app, prefs); finish(app, prefs, done) }
-            }
-        }, 4000)
+    private fun turnBackOn(app: Context, prefs: Prefs, done: () -> Unit) {
+        MonitorSwitch.turnOn(
+            app,
+            settled = { !prefs.offWhileAway },
+            failed = { askToTurnBackOn(app, prefs) },
+            done = { finish(app, prefs, done) },
+        )
     }
 
     /** Without the permission: remind the owner, and tell contacts if it stays off. */

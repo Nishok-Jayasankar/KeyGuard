@@ -410,21 +410,57 @@
         <TextView style="@style/KG.SectionTitle" android:text="Pause for payment" />
         <TextView
             style="@style/KG.SectionHelp"
-            android:text="GPay and most UPI and bank apps refuse to pay while monitoring is on. Tap Pause for payment at the top, pay, then turn monitoring back on." />
+            android:text="GPay, IRCTC and most UPI and bank apps refuse to work while monitoring is on. Add them here. Tap Pause for payment at the top and pick one: monitoring stays off while you’re in your payment apps, with no time limit, and comes back on when you leave." />
 
         <LinearLayout style="@style/KG.Panel">
+
+            <LinearLayout
+                android:id="@+id/paymentList"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnAddPaymentApp"
+                style="@style/Widget.Material3.Button.TonalButton.Icon"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="Add payment app"
+                app:icon="@drawable/ic_add" />
+
+            <TextView
+                android:id="@+id/usageAccessHelp"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:textAppearance="@style/KG.Text.Help" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnUsageAccess"
+                style="@style/Widget.Material3.Button.TextButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Allow usage access" />
+
+            <View style="@style/KG.Divider" />
 
             <com.google.android.material.materialswitch.MaterialSwitch
                 android:id="@+id/pauseAlertEach"
                 style="@style/KG.SwitchRow"
                 android:text="Text my contacts every time I pause" />
 
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/longPauseAlert"
+                style="@style/KG.SwitchRow"
+                android:text="Text my contacts if a pause lasts over 30 minutes" />
+
             <TextView
                 android:id="@+id/pauseHelp"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="12dp"
-                android:text="Either way, they get a text if monitoring isn’t back on within 10 minutes."
+                android:text="Without picking an app, or if Keyword Guard can’t see which app is open, a pause lasts 10 minutes and then your contacts get a text."
                 android:textAppearance="@style/KG.Text.Help" />
         </LinearLayout>
 

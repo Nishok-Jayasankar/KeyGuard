@@ -21,6 +21,13 @@
     <uses-permission
         android:name="android.permission.WRITE_SECURE_SETTINGS"
         tools:ignore="ProtectedPermissions" />
+    <!-- Pause for a payment app: see which app is on screen while monitoring is off (Usage access),
+         from a small foreground service that runs only during the pause. -->
+    <uses-permission
+        android:name="android.permission.PACKAGE_USAGE_STATS"
+        tools:ignore="ProtectedPermissions" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <!-- Sets the geofences up again after the phone restarts. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- Lets alerts show the app's real name ("Instagram") instead of its package id. -->
@@ -78,6 +85,15 @@
         <receiver
             android:name=".PauseTimeoutReceiver"
             android:exported="false" />
+
+        <service
+            android:name=".PauseWatchService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Keeps a user-started pause going while the chosen payment app is on screen, then turns accessibility monitoring back on." />
+        </service>
 
         <receiver
             android:name=".PlacesReceiver"

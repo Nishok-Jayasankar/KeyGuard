@@ -267,8 +267,13 @@ class MainActivity : AppCompatActivity() {
                 statusDetail.text = "You’re at ${prefs.pausePlace}. Turn monitoring back on by " +
                     "${Pause.time(prefs.pauseDeadline)}, or your contacts get a text."
             }
+            !on && prefs.pauseWatching -> {
+                val label = Pause.appLabel(this, prefs.pauseApp)
+                statusTitle.text = "Paused for $label"
+                statusDetail.text = "Monitoring comes back on when you leave $label and your other payment apps."
+            }
             !on && prefs.isPaused -> {
-                statusTitle.text = "Paused for a payment"
+                statusTitle.text = if (prefs.pauseApp.isBlank()) "Paused for a payment" else "Paused for ${Pause.appLabel(this, prefs.pauseApp)}"
                 statusDetail.text = "Turn monitoring back on by " +
                     "${Pause.time(prefs.pauseDeadline)}, or your contacts get a text."
             }
@@ -292,6 +297,7 @@ class MainActivity : AppCompatActivity() {
         btnAccessibility.isVisible = on
         btnPause.isVisible = on
 
+        refreshPaymentHelp()
         val where = Places.describe(this, prefs)
         placesStatus.text = where
         placesStatus.isVisible = where != null
@@ -738,16 +744,157 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // ---- pause for payment ----------------------------------------------------------------------
+    // ---- payment apps and pause for payment ---------------------------------------------------
+
+    private data class AppEntry(val pkg: String, val label: String, val suggested: Boolean)
+
+    private val iconCache = HashMap<String, android.graphics.drawable.Drawable?>()
+    private lateinit var paymentList: LinearLayout
+
+    private fun appIcon(pkg: String) = iconCache.getOrPut(pkg) {
+        runCatching { packageManager.getApplicationIcon(pkg) }.getOrNull()
+    }
 
     private fun bindPayments() {
+        paymentList = findViewById(R.id.paymentList)
+        renderPaymentApps()
+        val add = findViewById<MaterialButton>(R.id.btnAddPaymentApp)
+        add.setOnClickListener { showAppPicker() }
+        findViewById<MaterialButton>(R.id.btnUsageAccess).setOnClickListener {
+            startActivity(PauseWatchService.usageAccessIntent())
+        }
         val each = findViewById<MaterialSwitch>(R.id.pauseAlertEach)
         each.isChecked = prefs.pauseAlertEach
         each.setOnCheckedChangeListener { _, v ->
             if (!v) notifyChange("turned off texts about pausing Keyword Guard for payments", always = true)
             prefs.pauseAlertEach = v
         }
-        lockedViews += each
+        val long = findViewById<MaterialSwitch>(R.id.longPauseAlert)
+        long.isChecked = prefs.longPauseAlert
+        long.setOnCheckedChangeListener { _, v ->
+            if (!v) notifyChange("turned off texts about pauses longer than 30 minutes", always = true)
+            prefs.longPauseAlert = v
+        }
+        // Adding a payment app means more time unwatched, so it needs the PIN. Removing one doesn't.
+        lockedViews += listOf<View>(add, each, long)
+    }
+
+    /** The line under the payment apps: what a pause will do with the permissions the phone has. */
+    private fun refreshPaymentHelp() {
+        val help = findViewById<TextView>(R.id.usageAccessHelp)
+        val button = findViewById<View>(R.id.btnUsageAccess)
+        val usage = PauseWatchService.hasUsageAccess(this)
+        help.text = when {
+            prefs.paymentApps().isEmpty() -> "Add the apps you pay or book tickets with."
+            !usage -> "To keep monitoring off for as long as you’re in a payment app, Keyword Guard needs Usage access " +
+                "to see which app is open. Until then, pauses last 10 minutes."
+            !MonitorSwitch.canTurnOn(this) -> "Monitoring stays off while you’re in your payment apps. When you leave, " +
+                "you’re asked to turn it back on (or set up the one-time USB permission under Places to make it automatic)."
+            else -> "Monitoring stays off while you’re in your payment apps and comes back on by itself when you leave."
+        }
+        button.isVisible = prefs.paymentApps().isNotEmpty() && !usage
+    }
+
+    private fun bindAppRow(row: View, pkg: String, label: String, detail: String? = null) {
+        row.findViewById<ImageView>(R.id.appIcon).setImageDrawable(appIcon(pkg))
+        row.findViewById<TextView>(R.id.appName).text = label
+        row.findViewById<TextView>(R.id.appDetail).apply {
+            text = detail
+            isVisible = detail != null
+        }
+    }
+
+    private fun renderPaymentApps() {
+        paymentList.removeAllViews()
+        val apps = prefs.paymentApps()
+        if (apps.isEmpty()) {
+            paymentList.addView(TextView(this).apply {
+                setTextAppearance(R.style.KG_Text_Help)
+                text = "No payment apps yet."
+                updatePadding(top = dp(14), bottom = dp(10))
+            })
+        }
+        for (pkg in apps) {
+            val row = layoutInflater.inflate(R.layout.item_app, paymentList, false)
+            val installed = appIcon(pkg) != null
+            bindAppRow(row, pkg, Pause.appLabel(this, pkg), if (installed) null else "Not installed")
+            row.findViewById<MaterialButton>(R.id.appRemove).apply {
+                isVisible = true
+                contentDescription = "Remove ${Pause.appLabel(this@MainActivity, pkg)}"
+                setOnClickListener {
+                    prefs.paymentAppsText = prefs.paymentApps().filterNot { it == pkg }.joinToString("\n")
+                    renderPaymentApps()
+                }
+            }
+            paymentList.addView(row)
+        }
+        refreshPaymentHelp()
+    }
+
+    /** Apps with a launcher icon, payment-looking ones first. */
+    private fun launchableApps(): List<AppEntry> {
+        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        @Suppress("DEPRECATION")
+        return packageManager.queryIntentActivities(intent, 0)
+            .map { it.activityInfo.packageName to it.loadLabel(packageManager).toString() }
+            .filter { it.first != packageName }
+            .distinctBy { it.first }
+            .map { (pkg, label) -> AppEntry(pkg, label, Pause.looksLikePayment(pkg, label)) }
+            .sortedWith(compareBy<AppEntry>({ !it.suggested }, { it.label.lowercase() }))
+    }
+
+    private fun showAppPicker() {
+        if (isLocked()) { askToUnlock(); return }
+        val all = launchableApps()
+        val chosen = prefs.paymentApps().toMutableSet()
+        val view = layoutInflater.inflate(R.layout.dialog_apps, null)
+        val list = view.findViewById<android.widget.ListView>(R.id.appList)
+        var shown = all
+
+        val adapter = object : android.widget.BaseAdapter() {
+            override fun getCount() = shown.size
+            override fun getItem(i: Int) = shown[i]
+            override fun getItemId(i: Int) = i.toLong()
+            override fun getView(i: Int, convert: View?, parent: android.view.ViewGroup): View {
+                val row = convert ?: layoutInflater.inflate(R.layout.item_app, parent, false)
+                val app = shown[i]
+                bindAppRow(row, app.pkg, app.label, if (app.suggested) "Payment, bank or ticket app" else null)
+                row.findViewById<com.google.android.material.checkbox.MaterialCheckBox>(R.id.appCheck).apply {
+                    isVisible = true
+                    isChecked = app.pkg in chosen
+                }
+                return row
+            }
+        }
+        list.adapter = adapter
+        list.setOnItemClickListener { _, _, i, _ ->
+            val pkg = shown[i].pkg
+            if (!chosen.remove(pkg)) chosen += pkg
+            adapter.notifyDataSetChanged()
+        }
+        view.findViewById<TextInputEditText>(R.id.appSearch).doAfterTextChanged { q ->
+            val query = q.toString().trim()
+            shown = if (query.isEmpty()) all else all.filter { it.label.contains(query, ignoreCase = true) }
+            adapter.notifyDataSetChanged()
+        }
+
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Which apps do you pay with?")
+            .setView(view)
+            .setPositiveButton("Save") { _, _ ->
+                // Keep the order: apps already on the list first, then new ones as they appear in the picker.
+                val old = prefs.paymentApps().filter { it in chosen }
+                val added = all.map { it.pkg }.filter { it in chosen && it !in old }
+                prefs.paymentAppsText = (old + added).joinToString("\n")
+                renderPaymentApps()
+                if (added.isNotEmpty()) {
+                    val names = added.joinToString(", ") { Pause.appLabel(this, it) }
+                    notifyChange("added $names to the apps Keyword Guard pauses for")
+                    askForNotifications()
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     private fun askForNotifications() {
@@ -758,8 +905,70 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** Switches monitoring off for up to 10 minutes so GPay and other UPI apps work. */
+    /** Pause for payment: pick one of your payment apps, or just pause for 10 minutes. */
     private fun pauseForPayment() {
+        if (KeywordMonitorService.instance == null) {
+            snack("Monitoring is already off.")
+            refreshStatus()
+            return
+        }
+        val apps = prefs.paymentApps().filter { packageManager.getLaunchIntentForPackage(it) != null }
+        if (apps.isEmpty()) {
+            timedPause(null)
+            snack("Tip: add your payment apps under Pause for payment to pause until you leave them.")
+            return
+        }
+        val rows = apps + ""          // "" = just pause, no app
+        val adapter = object : android.widget.ArrayAdapter<String>(this, 0, rows) {
+            override fun getView(i: Int, convert: View?, parent: android.view.ViewGroup): View {
+                val row = convert ?: layoutInflater.inflate(R.layout.item_app, parent, false)
+                val pkg = rows[i]
+                if (pkg.isEmpty()) {
+                    row.findViewById<ImageView>(R.id.appIcon).setImageResource(R.drawable.ic_pause)
+                    row.findViewById<ImageView>(R.id.appIcon).imageTintList =
+                        ContextCompat.getColorStateList(this@MainActivity, R.color.lamp)
+                    row.findViewById<TextView>(R.id.appName).text = "Just pause for 10 minutes"
+                    row.findViewById<TextView>(R.id.appDetail).isVisible = false
+                } else {
+                    row.findViewById<ImageView>(R.id.appIcon).imageTintList = null
+                    bindAppRow(row, pkg, Pause.appLabel(context, pkg))
+                }
+                row.updatePadding(left = dp(24), right = dp(24))
+                return row
+            }
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Open which app?")
+            .setAdapter(adapter) { _, i -> if (rows[i].isEmpty()) timedPause(null) else pauseFor(rows[i]) }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    /** Pause for [pkg] with no time limit, then open it. Needs Usage access to know when you leave. */
+    private fun pauseFor(pkg: String) {
+        val label = Pause.appLabel(this, pkg)
+        if (!PauseWatchService.hasUsageAccess(this)) {
+            MaterialAlertDialogBuilder(this)
+                .setTitle("Allow usage access")
+                .setMessage("To keep monitoring off for as long as you’re in $label, Keyword Guard needs to see which app is open. " +
+                    "Turn on Usage access for Keyword Guard, then tap Pause for payment again.")
+                .setPositiveButton("Open settings") { _, _ -> startActivity(PauseWatchService.usageAccessIntent()) }
+                .setNeutralButton("Pause 10 min") { _, _ -> timedPause(pkg) }
+                .setNegativeButton("Cancel", null)
+                .show()
+            return
+        }
+        val service = KeywordMonitorService.instance ?: return
+        askForNotifications()
+        Pause.startWatched(this, prefs, pkg)
+        service.disableSelf()
+        // Give Android a moment to switch monitoring off, so the payment app starts without seeing it.
+        main.postDelayed({ openApp(pkg) }, 800)
+        refreshStatus()
+    }
+
+    /** The original pause: monitoring off for up to 10 minutes. Opens [pkg] if one was picked. */
+    private fun timedPause(pkg: String?) {
         val service = KeywordMonitorService.instance
         if (service == null) {
             snack("Monitoring is already off.")
@@ -768,9 +977,17 @@ class MainActivity : AppCompatActivity() {
         }
         askForNotifications()
         val deadline = Pause.start(this, prefs)
+        if (pkg != null) prefs.pauseApp = pkg
         service.disableSelf()
         Toast.makeText(this, "Paused. Turn monitoring back on by ${Pause.time(deadline)}.", Toast.LENGTH_LONG).show()
+        if (pkg != null) main.postDelayed({ openApp(pkg) }, 800)
         refreshStatus()
+    }
+
+    private fun openApp(pkg: String) {
+        val launch = packageManager.getLaunchIntentForPackage(pkg)
+        if (launch == null) snack("Couldn’t open ${Pause.appLabel(this, pkg)}.")
+        else startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
     // ---- AI check and alert settings ------------------------------------------------------------

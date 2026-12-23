@@ -131,7 +131,34 @@ class Prefs(context: Context) {
         get() = sp.getLong("pause_deadline", 0L)
         set(v) = sp.edit().putLong("pause_deadline", v).apply()
 
-    val isPaused: Boolean get() = pauseDeadline != 0L
+    /** Paused, waiting for monitoring to come back on: for a payment (timed or watched) or after getting back. */
+    val isPaused: Boolean get() = pauseDeadline != 0L || pauseWatching
+
+    /** Package of the payment app the pause is for; blank for a plain 10-minute pause. */
+    var pauseApp: String
+        get() = sp.getString("pause_app", "") ?: ""
+        set(v) = sp.edit().putString("pause_app", v).apply()
+
+    /** The pause has no deadline: it lasts while a payment app is on screen ([PauseWatchService]). */
+    var pauseWatching: Boolean
+        get() = sp.getBoolean("pause_watching", false)
+        set(v) = sp.edit().putBoolean("pause_watching", v).apply()
+
+    /** Package names of the owner's payment apps (GPay, IRCTC…), one per line. */
+    var paymentAppsText: String
+        get() = sp.getString("payment_apps", "") ?: ""
+        set(v) = sp.edit().putString("payment_apps", v).apply()
+
+    fun paymentApps(): List<String> = linesOf(paymentAppsText)
+
+    /** Text contacts once if a pause for a payment app lasts longer than 30 minutes. */
+    var longPauseAlert: Boolean
+        get() = sp.getBoolean("long_pause_alert", false)
+        set(v) = sp.edit().putBoolean("long_pause_alert", v).apply()
+
+    var longPauseAlerted: Boolean
+        get() = sp.getBoolean("long_pause_alerted", false)
+        set(v) = sp.edit().putBoolean("long_pause_alerted", v).apply()
 
     /** Why monitoring is waiting to be turned back on: [Pause.REASON_PAYMENT] or [Pause.REASON_BACK]. */
     var pauseReason: String
@@ -144,7 +171,7 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putString("pause_place", v).apply()
 
     fun clearPause() {
-        sp.edit().remove("pause_reason").remove("pause_place").remove("pause_started_at").remove("pause_deadline").apply()
+        sp.edit().remove("pause_app").remove("pause_watching").remove("long_pause_alerted").remove("pause_reason").remove("pause_place").remove("pause_started_at").remove("pause_deadline").apply()
     }
 
     /** Text contacts every time monitoring is paused for a payment, not only when it isn't turned back on. */

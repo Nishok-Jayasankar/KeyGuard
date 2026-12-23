@@ -98,19 +98,23 @@ Setup on the OnePlus 12R: allow location, then choose **Allow all the time** on 
 
 Turning **Only watch at my places** on, or removing a place, needs the PIN and texts your contacts (when change alerts are on). Adding a place doesn't, because it only makes Keyword Guard watch in more places.
 
-## Pause for payment (GPay, PhonePe, bank apps)
+## Pause for payment (GPay, IRCTC, bank apps)
 
-GPay and most UPI and bank apps refuse to pay while an app like Keyword Guard has accessibility access switched on.
+GPay, IRCTC and most UPI and bank apps refuse to work while an app like Keyword Guard has accessibility access switched on.
 
-1. Tap **Pause for payment** at the top. Monitoring switches off for up to 10 minutes. Allow notifications when asked.
-2. Open your payment app and pay. If it still says to turn accessibility off, close it from the recent apps screen (or force stop it once in its App info) and open it again.
-3. Tap the **Paused for a payment** notification (or **Turn monitoring back on** in Keyword Guard). It opens Accessibility settings; switch Keyword Guard back on.
+**Once:** under **Pause for payment**, tap **Add payment app** and tick the apps you pay or book tickets with (payment, bank and ticket apps are marked, and there's a search box). Adding apps needs the PIN and texts your contacts, since it means more unwatched time. Removing one doesn't. Then tap **Allow usage access** and switch it on for Keyword Guard. That's how it sees which app is open while monitoring is off.
 
-Recent activity then shows "Paused for a payment for 2 min". Your contacts get no text.
+**Each time:** tap **Pause for payment** at the top and pick the app. Monitoring switches off and the app opens.
 
-**The time limit:** if monitoring isn't back on within 10 minutes, your contacts get *"Keyword Guard: [name] paused monitoring for a payment at 2:30 PM and hasn't turned it back on."* Turn on **Text my contacts every time I pause** if you'd rather they always know. Turning that off needs the PIN.
+- **While you're in any of your payment apps** (IRCTC → GPay → your bank app and back), monitoring stays off with **no time limit**. The notification says "Paused for IRCTC". A locked screen counts as still paying.
+- **Once you've been somewhere else for 15 seconds** (home screen, Chrome, YouTube…), monitoring switches back on by itself (with the USB permission from **Places**). Without it, you're asked to turn it on within 10 minutes, or your contacts get a text.
+- Recent activity then shows "Paused for IRCTC for 23 min".
 
-Nothing is watched during a pause, in any app. Android doesn't let an app switch its own monitoring back on, so that tap stays with you.
+**The 10-minute limit** applies only to **Just pause for 10 minutes** (in the same list), or if Keyword Guard can't see which app is open (Usage access switched off). Then, if monitoring isn't back on within 10 minutes, your contacts get *"Keyword Guard: [name] paused monitoring for a payment in IRCTC at 2:30 PM and hasn't turned it back on."*
+
+**Texts to contacts:** turn on **Text my contacts every time I pause** if you'd rather they always know, and **Text my contacts if a pause lasts over 30 minutes** for long bookings. Turning either off needs the PIN.
+
+If a payment app still says to turn accessibility off, it was probably already open from before. Swipe it away in recent apps, then pause again. Keyword Guard can't close other apps for you.
 
 ## Uninstall protection
 
@@ -162,6 +166,8 @@ The off-text goes out by SMS first, because Android hands it to the phone's mess
 - `SmsSplitter.kt`: splits long texts into SMS parts when Android won't do it for the app (unit-tested).
 - `Places.kt`: places, geofences, and switching monitoring off while you're away from all of them and back on when you return.
 - `Pause.kt`: pause for payment, the 10-minute limit and its reminder notification.
+- `PauseWatchService.kt`: during a pause for a chosen app, watches which app is on screen and switches monitoring back on when you leave.
+- `MonitorSwitch.kt`: switches monitoring back on by itself (needs the one-time USB permission).
 - `AdminReceiver.kt`, `res/xml/device_admin.xml`: uninstall protection, and the text sent when it's turned off.
 - `AlertTemplate.kt`: fills in the custom alert message (unit-tested).
 - `PinHasher.kt`: PIN hashing and the wrong-try wait times (unit-tested).
