@@ -152,6 +152,11 @@ class Prefs(context: Context) {
     fun paymentApps(): List<String> = linesOf(paymentAppsText)
 
     /** Text contacts once if a pause for a payment app lasts longer than 30 minutes. */
+    /** Pop up "Pause monitoring?" when one of the payment apps opens while monitoring is on. */
+    var askToPause: Boolean
+        get() = sp.getBoolean("ask_to_pause", true)
+        set(v) = sp.edit().putBoolean("ask_to_pause", v).apply()
+
     var longPauseAlert: Boolean
         get() = sp.getBoolean("long_pause_alert", false)
         set(v) = sp.edit().putBoolean("long_pause_alert", v).apply()

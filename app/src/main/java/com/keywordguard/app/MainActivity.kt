@@ -769,6 +769,10 @@ class MainActivity : AppCompatActivity() {
             if (!v) notifyChange("turned off texts about pausing Keyword Guard for payments", always = true)
             prefs.pauseAlertEach = v
         }
+        // Only saves taps, never more unwatched time, so it isn't locked.
+        val ask = findViewById<MaterialSwitch>(R.id.askToPause)
+        ask.isChecked = prefs.askToPause
+        ask.setOnCheckedChangeListener { _, v -> prefs.askToPause = v }
         val long = findViewById<MaterialSwitch>(R.id.longPauseAlert)
         long.isChecked = prefs.longPauseAlert
         long.setOnCheckedChangeListener { _, v ->

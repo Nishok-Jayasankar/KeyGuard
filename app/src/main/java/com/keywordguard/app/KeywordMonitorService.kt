@@ -11,7 +11,16 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.graphics.PixelFormat
+import android.provider.Settings
 import android.util.Log
+import android.view.ContextThemeWrapper
+import android.view.LayoutInflater
+import android.view.View
+import android.view.WindowManager
+import android.widget.ImageView
+import android.widget.TextView
+import android.widget.Toast
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import java.text.DateFormat
@@ -80,6 +89,10 @@ class KeywordMonitorService : AccessibilityService() {
         if (event.isPassword) return            // never look at password fields
         if (Places.isAway(prefs)) return        // "only watch at my places", and away from all of them
 
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            onAppOpened(pkg)
+            return
+        }
         when (event.eventType) {
             AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED -> {
                 // Fires on every keystroke and on paste; event.text holds the field's full text.
@@ -132,6 +145,79 @@ class KeywordMonitorService : AccessibilityService() {
         onText("$pkg|${node.windowId}|${node.className}", pkg, text, "typed or pasted")
     }
 
+    // ---- "Pause monitoring?" pop-up over payment apps ------------------------------------------
+
+    /** The payment app we last asked about. Not asked again until you've been in another app. */
+    private var askedFor: String? = null
+    private var askView: View? = null
+
+    /**
+     * A new screen came up. Opening one of your payment apps while monitoring is on (this service
+     * only runs then) pops up "Pause monitoring?", so you don't have to start from Keyword Guard.
+     */
+    private fun onAppOpened(pkg: String) {
+        if (pkg in PauseWatchService.NEUTRAL || pkg == keyboardPackage()) return
+        if (pkg !in prefs.paymentApps()) {
+            askedFor = null
+            hideAsk()
+            return
+        }
+        if (!prefs.askToPause || prefs.isPaused || pkg == askedFor) return
+        askedFor = pkg
+        showAsk(pkg)
+    }
+
+    private fun keyboardPackage(): String? =
+        Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)?.substringBefore('/')
+
+    private fun showAsk(pkg: String) {
+        hideAsk()
+        val label = Pause.appLabel(this, pkg)
+        val usage = PauseWatchService.hasUsageAccess(this)
+        val view = LayoutInflater.from(ContextThemeWrapper(this, R.style.Theme_KeywordGuard))
+            .inflate(R.layout.overlay_pause, null)
+        view.findViewById<ImageView>(R.id.askIcon).setImageDrawable(
+            runCatching { packageManager.getApplicationIcon(pkg) }.getOrNull()
+        )
+        view.findViewById<TextView>(R.id.askTitle).text = "Pause monitoring for $label?"
+        view.findViewById<TextView>(R.id.askText).text =
+            if (usage) "Monitoring stays off while you’re in your payment apps, with no time limit, and comes back on when you leave."
+            else "Monitoring stays off for ${Pause.JUST_PAUSE_MINUTES} minutes. Turn on Usage access in Keyword Guard to pause until you leave instead."
+        view.findViewById<View>(R.id.askPause).setOnClickListener { pauseFor(pkg, usage) }
+        view.findViewById<View>(R.id.askNotNow).setOnClickListener { hideAsk() }
+        view.findViewById<View>(R.id.askScrim).setOnClickListener { hideAsk() }
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT,
+        )
+        runCatching {
+            getSystemService(WindowManager::class.java).addView(view, params)
+            askView = view
+        }.onFailure { Log.w(TAG, "Couldn't show the pause pop-up", it) }
+    }
+
+    private fun hideAsk() {
+        val view = askView ?: return
+        askView = null
+        runCatching { getSystemService(WindowManager::class.java).removeView(view) }
+    }
+
+    /** Same as picking [pkg] under Pause for payment, except you're already in it. */
+    private fun pauseFor(pkg: String, usage: Boolean) {
+        hideAsk()
+        if (usage) {
+            Pause.startWatched(this, prefs, pkg)
+        } else {
+            val deadline = Pause.start(this, prefs, durationMs = Pause.JUST_PAUSE_MS)
+            prefs.pauseApp = pkg
+            Toast.makeText(this, "Paused. Turn monitoring back on by ${Pause.time(deadline)}.", Toast.LENGTH_LONG).show()
+        }
+        disableSelf()
+    }
+
     override fun onInterrupt() {}
 
     /** Called when the owner turns the service off in Accessibility settings. */
@@ -168,6 +254,7 @@ class KeywordMonitorService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        hideAsk()
         if (instance === this) instance = null
         clipboard?.removePrimaryClipChangedListener(clipListener)
         runCatching { unregisterReceiver(locationSwitch) }

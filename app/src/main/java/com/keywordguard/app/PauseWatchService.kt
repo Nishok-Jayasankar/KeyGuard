@@ -59,7 +59,8 @@ class PauseWatchService : Service() {
             Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
         /** System screens that show up in the middle of paying (app chooser, permission prompts, Google sign-in). */
-        private val NEUTRAL = setOf(
+        /** System screens that pop up over an app without meaning you left it. */
+        val NEUTRAL = setOf(
             "android",
             "com.android.systemui",
             "com.google.android.permissioncontroller",

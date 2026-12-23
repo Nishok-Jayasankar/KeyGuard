@@ -104,7 +104,9 @@ GPay, IRCTC and most UPI and bank apps refuse to work while an app like Keyword 
 
 **Once:** under **Pause for payment**, tap **Add payment app** and tick the apps you pay or book tickets with (payment, bank and ticket apps are marked, and there's a search box). Adding apps is free. Removing one needs the PIN and texts your contacts (when change alerts are on). Then tap **Allow usage access** and switch it on for Keyword Guard. That's how it sees which app is open while monitoring is off.
 
-**Each time:** tap **Pause for payment** at the top and pick the app. Monitoring switches off and the app opens.
+**Each time:** just open the app, for example IRCTC. While monitoring is on, a card pops up over it: **Pause monitoring for IRCTC?** Tap **Pause monitoring**, or **Not now** to keep watching (it won't ask again until you've been in another app). You can also tap **Pause for payment** at the top of Keyword Guard and pick the app: monitoring switches off and the app opens. Turn the pop-up off with **Ask to pause when I open one of these apps**.
+
+The pop-up only helps apps that check at the payment step, like IRCTC. Apps that check the moment they open, like GPay, have already seen monitoring by then, so for those use **Pause for payment** in Keyword Guard first.
 
 - **While you're in any of your payment apps** (IRCTC → GPay → your bank app and back), monitoring stays off with **no time limit**. The notification says "Paused for IRCTC". A locked screen counts as still paying.
 - **Once you've been somewhere else for 15 seconds** (home screen, Chrome, YouTube…), monitoring switches back on by itself (with the USB permission from **Places**). Without it, you're asked to turn it on within 10 minutes, or your contacts get a text.
