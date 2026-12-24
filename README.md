@@ -104,9 +104,11 @@ GPay, IRCTC and most UPI and bank apps refuse to work while an app like Keyword 
 
 **Once:** under **Pause for payment**, tap **Add payment app** and tick the apps you pay or book tickets with (payment, bank and ticket apps are marked, and there's a search box). Adding apps is free. Removing one needs the PIN and texts your contacts (when change alerts are on). Then tap **Allow usage access** and switch it on for Keyword Guard. That's how it sees which app is open while monitoring is off.
 
-**Each time:** just open the app, for example IRCTC. While monitoring is on, a card pops up over it: **Pause monitoring for IRCTC?** Tap **Pause monitoring**, or **Not now** to keep watching (it won't ask again until you've been in another app). You can also tap **Pause for payment** at the top of Keyword Guard and pick the app: monitoring switches off and the app opens. Turn the pop-up off with **Ask to pause when I open one of these apps**.
+**Home-screen shortcuts (easiest):** tap the house next to an app under **Pause for payment**, then **Add to home screen**. You get an icon like **⏸ IRCTC** with a small pause badge. Tapping it switches monitoring off first and then opens IRCTC, so it works even for apps like GPay that check the moment they open. If monitoring is already off, it just opens the app. Removing an app from the list greys out its shortcut.
 
-The pop-up only helps apps that check at the payment step, like IRCTC. Apps that check the moment they open, like GPay, have already seen monitoring by then, so for those use **Pause for payment** in Keyword Guard first.
+**Or:** tap **Pause for payment** at the top of Keyword Guard and pick the app. Monitoring switches off and the app opens.
+
+**Optional pop-up:** turn on **Ask to pause when I open one of these apps** to get a *Pause monitoring for IRCTC?* card when you open one of them normally while monitoring is on. It shows up a moment after the app opens, so it only helps apps that check at the payment step, and you may need to reopen the app after pausing. It's off unless you turn it on.
 
 - **While you're in any of your payment apps** (IRCTC → GPay → your bank app and back), monitoring stays off with **no time limit**. The notification says "Paused for IRCTC". A locked screen counts as still paying.
 - **Once you've been somewhere else for 15 seconds** (home screen, Chrome, YouTube…), monitoring switches back on by itself (with the USB permission from **Places**). Without it, you're asked to turn it on within 10 minutes, or your contacts get a text.
@@ -169,6 +171,7 @@ The off-text goes out by SMS first, because Android hands it to the phone's mess
 - `Places.kt`: places, geofences, and switching monitoring off while you're away from all of them and back on when you return.
 - `Pause.kt`: pause for payment, the 10-minute limit and its reminder notification.
 - `PauseWatchService.kt`: during a pause for a chosen app, watches which app is on screen and switches monitoring back on when you leave.
+- `PauseShortcuts.kt`: the home-screen shortcuts that pause monitoring and then open a payment app.
 - `MonitorSwitch.kt`: switches monitoring back on by itself (needs the one-time USB permission).
 - `AdminReceiver.kt`, `res/xml/device_admin.xml`: uninstall protection, and the text sent when it's turned off.
 - `AlertTemplate.kt`: fills in the custom alert message (unit-tested).

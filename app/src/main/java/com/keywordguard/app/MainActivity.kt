@@ -822,6 +822,11 @@ class MainActivity : AppCompatActivity() {
             val row = layoutInflater.inflate(R.layout.item_app, paymentList, false)
             val installed = appIcon(pkg) != null
             bindAppRow(row, pkg, Pause.appLabel(this, pkg), if (installed) null else "Not installed")
+            row.findViewById<MaterialButton>(R.id.appHome).apply {
+                isVisible = installed && PauseShortcuts.canPin(this@MainActivity)
+                contentDescription = "Add a pause shortcut for ${Pause.appLabel(this@MainActivity, pkg)} to the home screen"
+                setOnClickListener { addHomeShortcut(pkg) }
+            }
             row.findViewById<MaterialButton>(R.id.appRemove).apply {
                 isVisible = true
                 contentDescription = "Remove ${Pause.appLabel(this@MainActivity, pkg)}"
@@ -838,7 +843,18 @@ class MainActivity : AppCompatActivity() {
         val names = pkgs.joinToString(", ") { Pause.appLabel(this, it) }
         notifyChange("removed $names from the apps Keyword Guard pauses for")
         prefs.paymentAppsText = prefs.paymentApps().filterNot { it in pkgs }.joinToString("\n")
+        PauseShortcuts.disable(this, pkgs)
         renderPaymentApps()
+    }
+
+    /** "⏸ IRCTC" on the home screen: one tap pauses monitoring, then opens IRCTC. */
+    private fun addHomeShortcut(pkg: String) {
+        val label = Pause.appLabel(this, pkg)
+        if (!PauseShortcuts.pin(this, pkg)) {
+            snack("Your home screen app doesn’t accept shortcuts.")
+            return
+        }
+        snack("Confirm to add ⏸ $label. Tapping it pauses monitoring, then opens $label.")
     }
 
     /** Apps with a launcher icon, payment-looking ones first. */
@@ -902,7 +918,10 @@ class MainActivity : AppCompatActivity() {
                 val kept = saved.filter { it in chosen }
                 val added = all.map { it.pkg }.filter { it in chosen && it !in saved }
                 prefs.paymentAppsText = (kept + added + removed).joinToString("\n")
-                if (added.isNotEmpty()) askForNotifications()
+                if (added.isNotEmpty()) {
+                    PauseShortcuts.enable(this, added)
+                    askForNotifications()
+                }
                 // Removing still goes through the PIN check and tells contacts.
                 if (removed.isNotEmpty()) removePaymentApps(removed) else renderPaymentApps()
             }

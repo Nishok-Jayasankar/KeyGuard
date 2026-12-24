@@ -55,6 +55,15 @@
             </intent-filter>
         </activity>
 
+        <!-- Opened by "⏸ IRCTC"-style home-screen shortcuts. Not exported, so other apps can't pause monitoring. -->
+        <activity
+            android:name=".PauseShortcuts$PauseShortcutActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <service
             android:name=".KeywordMonitorService"
             android:exported="true"

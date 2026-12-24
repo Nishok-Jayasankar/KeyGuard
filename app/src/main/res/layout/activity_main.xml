@@ -410,7 +410,7 @@
         <TextView style="@style/KG.SectionTitle" android:text="Pause for payment" />
         <TextView
             style="@style/KG.SectionHelp"
-            android:text="GPay, IRCTC and most UPI and bank apps refuse to work while monitoring is on. Add them here. When you open one, Keyword Guard asks whether to pause (or tap Pause for payment at the top and pick one). Monitoring then stays off while you’re in your payment apps, with no time limit, and comes back on when you leave." />
+            android:text="GPay, IRCTC and most UPI and bank apps refuse to work while monitoring is on. Add them here, then tap the house next to one to put a pause shortcut for it on your home screen. Tapping it, or Pause for payment at the top, switches monitoring off and opens the app. Monitoring stays off while you’re in your payment apps, with no time limit, and comes back on when you leave." />
 
         <LinearLayout style="@style/KG.Panel">
 

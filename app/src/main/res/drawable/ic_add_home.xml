@@ -1,0 +1,10 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- A house with a plus: "add to home screen". -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M12,3L2,11.5h3V20h6v-2H7v-7.6l5,-4.3 5,4.3V12h2v-0.5h3L12,3zM18,14h-2v3h-3v2h3v3h2v-3h3v-2h-3z" />
+</vector>
